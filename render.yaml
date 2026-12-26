@@ -7,7 +7,8 @@
 
 services:
   - type: web
-    name: krikbuzz-live
+    # Service names are public addresses and krikbuzz-live is taken by another project.
+    name: krikbuzz-live-2345
     runtime: docker
     plan: free
     # Closest region to India. The database below must use the same one to be reachable over the private network.
@@ -27,18 +28,12 @@ services:
           property: connectionString
       - key: ADMIN_EMAIL
         value: admin@krikbuzz.live
+      # Generated once: read it in the dashboard, Environment tab.
       - key: ADMIN_PASSWORD
-        sync: false
-      # LLM providers are optional; delete the lines for the keys you do not have.
-      - key: GEMINI_API_KEY
-        sync: false
+        generateValue: true
+      - key: LLM_PROVIDERS
+        value: groq
       - key: GROQ_API_KEY
-        sync: false
-      - key: OPENROUTER_API_KEY
-        sync: false
-      - key: CLOUDFLARE_API_TOKEN
-        sync: false
-      - key: CLOUDFLARE_ACCOUNT_ID
         sync: false
       # Redis is off: one free instance needs no cross-instance bus. With more than one web instance, WebSocket
       # fan-out (and shared rate limits) needs it: uncomment this entry and the keyvalue service below.

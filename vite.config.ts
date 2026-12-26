@@ -8,7 +8,7 @@ const apiTarget = process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8080';
 
 // A static host has no backend of its own: a build without its address would look fine and show nothing.
 if (process.env.VERCEL && !process.env.VITE_API_ORIGIN) {
-  throw new Error('Set VITE_API_ORIGIN to the backend address (for example https://krikbuzz-live.onrender.com) in the Vercel project settings, then redeploy.');
+  throw new Error('Set VITE_API_ORIGIN to the backend address (for example https://krikbuzz-live-2345.onrender.com) in the Vercel project settings, then redeploy.');
 }
 
 export default defineConfig({

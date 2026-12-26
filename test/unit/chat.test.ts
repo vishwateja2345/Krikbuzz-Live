@@ -153,9 +153,10 @@ describe('ChatService rate limiting', () => {
     for (let i = 0; i < 5; i++) await chat.post(user, id, `good ${i}`);
     expect(await appError(chat.post(user, id, 'good 5'))).toMatchObject({ status: 429, code: 'rate_limited' });
     expect(await stored(id)).toBe(5);
-    await sleep(20);
-    const events = await db.query<{ text: string; category: string; source: string; user_id: string }>('select text, category, source, user_id from moderation_events where match_id = $1 order by id', [id]);
-    expect(events.rows).toHaveLength(5);
+    // Recorded in the background on pooled connections, so neither the moment nor the insertion order is fixed.
+    const readEvents = () => db.query<{ text: string; category: string; source: string; user_id: string }>('select text, category, source, user_id from moderation_events where match_id = $1 order by text', [id]);
+    await vi.waitFor(async () => expect((await readEvents()).rows).toHaveLength(5), { timeout: 5000 });
+    const events = await readEvents();
     expect(events.rows[0]).toEqual({ text: 'BAD 0', category: 'harassment', source: 'rules', user_id: user.id });
   });
 

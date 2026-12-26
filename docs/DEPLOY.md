@@ -20,7 +20,7 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 | Variable | Needed? | Notes |
 |---|---|---|
 | `NODE_ENV` | Set `production` | The image, `render.yaml` and `fly.toml` set it. In production there is **no default admin** and `TRUST_PROXY` defaults to false |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. In production the server refuses to start when only one of the two is set; with neither it starts without an admin and logs a warning. Outside production they default to `admin@krikbuzz.live` / `admin12345`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so those targets only need the password |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. In production the server refuses to start when only one of the two is set; with neither it starts without an admin and logs a warning. Outside production they default to `admin@krikbuzz.live` / `admin12345`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so on Fly only the password is needed; Render generates it |
 | `DATABASE_URL` | Yes for anything shared or durable | Without it: embedded PGlite in `PGLITE_DIR` (`/data/pg` in the image). `sslmode=require` in the URL turns TLS on |
 | `PORT`, `HOST` | Platform-specific | Default 8080 on 0.0.0.0 |
 | `JWT_SECRET` | Optional | Blank: generated once and stored in the database (shared by all instances) |
@@ -60,8 +60,8 @@ git checkout main
 ## Render
 
 1. Push this repository to GitHub.
-2. Render dashboard, **New**, **Blueprint**, pick the repository. It reads `render.yaml`: a Docker web service `krikbuzz-live` (free plan, region Singapore, health check `/api/health`, auto-deploy on commit) and a free Postgres `krikbuzz-db` on the private network (`ipAllowList: []`).
-3. When prompted, enter `ADMIN_PASSWORD` and any LLM keys you have (leave the others empty). `JWT_SECRET` is generated for you.
+2. Render dashboard, **New**, **Blueprint**, pick the repository. It reads `render.yaml`: a Docker web service `krikbuzz-live-2345` (free plan, region Singapore, health check `/api/health`, auto-deploy on commit) and a free Postgres `krikbuzz-db` on the private network (`ipAllowList: []`).
+3. When prompted, enter `GROQ_API_KEY` (the only question). `JWT_SECRET` and `ADMIN_PASSWORD` are generated: read the password under the service's Environment tab. Other providers can be added there later, together with `LLM_PROVIDERS`.
 4. Wait for the first deploy, open the service URL and run the verification below.
 5. Free-tier care: set the GitHub repository variable `LIVE_URL` (Settings, Secrets and variables, Actions, Variables) to the service URL so [`keepalive.yml`](../.github/workflows/keepalive.yml) pings `/api/health` every 5 minutes. GitHub may delay scheduled runs and disables them in a public repository after 60 days of inactivity. Recreate or upgrade the free Postgres before it expires (30 days, then a 14-day grace period).
 6. A second web instance needs Redis: uncomment the `REDIS_URL` entry and the `keyvalue` service in `render.yaml`.
@@ -72,7 +72,7 @@ Optional: the Render URL alone already serves the whole app. Vercel functions ca
 
 1. Deploy the backend first (Render, above) and copy its URL.
 2. vercel.com, **Add New, Project**, import this repository. [`vercel.json`](../vercel.json) sets the build command, output folder, page fallback, cache and security headers: change nothing there.
-3. Add the environment variable `VITE_API_ORIGIN` with the backend URL, for example `https://krikbuzz-live.onrender.com`, and deploy. It is baked in at build time: redeploy after changing it. Without it the build stops with a message.
+3. Add the environment variable `VITE_API_ORIGIN` with the backend URL, for example `https://krikbuzz-live-2345.onrender.com`, and deploy. It is baked in at build time: redeploy after changing it. Without it the build stops with a message.
 4. `CORS_ORIGINS` on the backend is `*` by default (sign-in uses a bearer token, not cookies). To restrict it, set it to the Vercel address.
 
 ## Fly.io
