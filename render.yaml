@@ -1,0 +1,65 @@
+# Render Blueprint: Dashboard > New > Blueprint > pick this repo. It builds the Dockerfile and creates a free Postgres.
+# Render prompts for the `sync: false` secrets on first creation only; change them later under Environment.
+#
+# Free tier: the web service sleeps after 15 minutes without inbound traffic (cold start about a minute), so
+# .github/workflows/keepalive.yml pings /api/health every 5 minutes once the repository variable LIVE_URL is set.
+# The free Postgres expires 30 days after creation (14-day grace, then it is deleted): upgrade its plan or recreate it.
+
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    # Closest region to India. The database below must use the same one to be reachable over the private network.
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.live
+      - key: ADMIN_PASSWORD
+        sync: false
+      # LLM providers are optional; delete the lines for the keys you do not have.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      # Redis is off: one free instance needs no cross-instance bus. With more than one web instance, WebSocket
+      # fan-out (and shared rate limits) needs it: uncomment this entry and the keyvalue service below.
+      # - key: REDIS_URL
+      #   fromService:
+      #     type: keyvalue
+      #     name: krikbuzz-redis
+      #     property: connectionString
+
+  # - type: keyvalue
+  #   name: krikbuzz-redis
+  #   plan: free
+  #   region: singapore
+  #   # Internal connections only.
+  #   ipAllowList: []
+
+databases:
+  - name: krikbuzz-db
+    plan: free
+    region: singapore
+    databaseName: krikbuzz
+    user: krikbuzz
+    # Private network only: the web service connects internally. Remove this line to allow psql from outside.
+    ipAllowList: []

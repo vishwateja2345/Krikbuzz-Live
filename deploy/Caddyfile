@@ -1,0 +1,34 @@
+# Reverse proxy for docker-compose.yml: round-robin over app1/app2, WebSocket upgrades are proxied natively.
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	# Compress REST responses only; /ws and the SPA assets are left alone.
+	@rest path /api/*
+	encode @rest zstd gzip
+
+	reverse_proxy app1:8080 app2:8080 {
+		lb_policy round_robin
+		# Ride out an instance restart instead of returning 502 straight away.
+		lb_try_duration 5s
+		lb_try_interval 250ms
+
+		# Active probes drop a dead instance within ~5 s; fail_duration bridges the gap between probes.
+		health_uri /api/health
+		health_interval 5s
+		health_timeout 2s
+		health_status 200
+		fail_duration 10s
+
+		# Which instance served the request (visible with `curl -i`; not added to WebSocket handshakes).
+		header_down X-Served-By {http.reverse_proxy.upstream.hostport}
+
+		# No stream_timeout: WebSocket connections live as long as the client keeps them open.
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 60s
+		}
+	}
+}

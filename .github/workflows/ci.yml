@@ -1,0 +1,92 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run test/unit
+      - run: npm run build
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: krikbuzz
+          POSTGRES_DB: krikbuzz_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U krikbuzz -d krikbuzz_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://krikbuzz:krikbuzz@127.0.0.1:5432/krikbuzz_test
+      REDIS_URL: redis://127.0.0.1:6379
+      # Opt-in variants in test/unit: shared DB tests on real Postgres (throwaway schemas), live Redis limiter, push suite.
+      TEST_DATABASE_URL: postgres://krikbuzz:krikbuzz@127.0.0.1:5432/krikbuzz_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      PUSH_TEST_DATABASE_URL: postgres://krikbuzz:krikbuzz@127.0.0.1:5432/krikbuzz_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The unit suites again, now with the Postgres and Redis variants that `verify` runs on PGlite or skips.
+      - run: npx vitest run test/unit
+      - run: npx vitest run test/integration test/contract test/cluster
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t krikbuzz-live:ci .
+      # No DATABASE_URL: this also exercises the embedded Postgres fallback under /data.
+      - name: Smoke test
+        run: |
+          docker run -d --name krikbuzz -p 8080:8080 krikbuzz-live:ci
+          for _ in $(seq 1 45); do
+            curl -fs -o /dev/null http://127.0.0.1:8080/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/api/health
+          curl -fsS -o /dev/null http://127.0.0.1:8080/
+      - name: Container logs
+        if: failure()
+        run: docker logs krikbuzz

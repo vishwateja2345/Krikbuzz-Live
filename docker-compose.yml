@@ -1,0 +1,123 @@
+# Krikbuzz Live local cluster: Caddy -> app1 | app2, state in Postgres, WebSocket fan-out between the instances via Redis.
+#
+#   cp .env.example .env       # optional: LLM keys, admin password (demo defaults below work without it)
+#   docker compose up --build  # open http://localhost:8080  (PROXY_PORT=9090 to change the port)
+#   docker compose down -v     # stop and delete the Postgres volume
+#
+# Verify fan-out across instances (a ball is produced on one instance, both must stream it):
+#   curl -s localhost:8080/api/ready     # repeat: "instance" alternates app1 / app2 (round robin)
+#   # Node 22+: watch each instance directly (published on 127.0.0.1:8081 / :8082), the same seq shows up on both
+#   node -e 'new WebSocket(process.argv[1]).onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="ball")console.log(process.argv[1],"seq",m.seq)}' 'ws://localhost:8081/ws?matchId=demo'
+#   node -e 'new WebSocket(process.argv[1]).onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="ball")console.log(process.argv[1],"seq",m.seq)}' 'ws://localhost:8082/ws?matchId=demo'
+#   docker compose stop app1             # the site keeps working through app2; `docker compose start app1` rejoins
+
+name: krikbuzz
+
+x-app: &app
+  build: .
+  image: krikbuzz-live:local
+  init: true
+  restart: unless-stopped
+  # Any other variable from .env (see .env.example) reaches the containers too.
+  env_file:
+    - path: .env
+      required: false
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 20s
+
+x-app-env: &app-env
+  # Cluster wiring, pinned so a developer's .env cannot break it.
+  NODE_ENV: production
+  HOST: 0.0.0.0
+  PORT: "8080"
+  TRUST_PROXY: "true"
+  DATABASE_URL: postgres://krikbuzz:krikbuzz@postgres:5432/krikbuzz
+  DATABASE_SSL: "false"
+  REDIS_URL: redis://redis:6379
+  # Demo defaults for local use only.
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.live}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin12345}
+  # Blank: generated once and stored in the shared database.
+  JWT_SECRET: ${JWT_SECRET:-}
+  # From the shell or .env; a blank key leaves that provider disabled (templates are used without any LLM).
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+  CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+  OPENAI_COMPAT_BASE_URL: ${OPENAI_COMPAT_BASE_URL:-}
+  OPENAI_COMPAT_API_KEY: ${OPENAI_COMPAT_API_KEY:-}
+  OPENAI_COMPAT_MODEL: ${OPENAI_COMPAT_MODEL:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: krikbuzz
+      POSTGRES_DB: krikbuzz
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U krikbuzz -d krikbuzz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Pub/sub and rate-limit counters only: nothing worth persisting.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app1:
+    <<: *app
+    environment:
+      <<: *app-env
+      INSTANCE_ID: app1
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  app2:
+    <<: *app
+    environment:
+      <<: *app-env
+      INSTANCE_ID: app2
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    ports:
+      - "${PROXY_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  pgdata:

@@ -1,0 +1,29 @@
+name: keepalive
+
+# Free-tier hosts (Render) put a web service to sleep after about 15 minutes without inbound traffic.
+# This pings /api/health every 5 minutes to keep it awake. Set the repository variable LIVE_URL
+# (Settings > Secrets and variables > Actions > Variables), e.g. https://krikbuzz-live.onrender.com;
+# without it the job is skipped. GitHub may delay scheduled runs, and disables them in a public repository after
+# 60 days without activity. Public repositories run free; a private one would use about 8,600 Actions minutes a month.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.LIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /api/health
+        env:
+          LIVE_URL: ${{ vars.LIVE_URL }}
+        # A sleeping service needs about a minute to wake: allow a long first request and retry.
+        run: >-
+          curl --fail --silent --show-error --retry 3 --retry-delay 10 --retry-all-errors --max-time 90
+          --output /dev/null --write-out 'health: %{http_code} in %{time_total}s\n'
+          "${LIVE_URL%/}/api/health"
