@@ -12,7 +12,7 @@
 .moment__trail--3 { stroke-width: 2; stroke-dasharray: 55 200; }
 .moment__stump { fill: var(--text); }
 .moment__bail { fill: var(--accent); }
-.moment__middle { transform-origin: 304px 92px; }
+.moment__middle { transform-origin: 234px 92px; }
 .moment__bail { transform-box: fill-box; transform-origin: center; }
 .moment__word {
   position: absolute; inset: 0; display: grid; place-items: center;
@@ -99,8 +99,8 @@
 
   @keyframes moment-strike {
     0% { transform: translate(14px, 72px); opacity: 1; }
-    36% { transform: translate(295px, 72px); opacity: 1; }
-    58%, 100% { transform: translate(346px, 86px); opacity: 1; }
+    36% { transform: translate(225px, 72px); opacity: 1; }
+    58%, 100% { transform: translate(276px, 86px); opacity: 1; }
   }
   @keyframes moment-tilt {
     0%, 36% { transform: rotate(0); }

@@ -104,3 +104,7 @@ body { background: var(--bg); }
 .catchup .catchup__title { color: var(--text-2); font-size: .875rem; }
 .catchup.card .catchup__button { background: var(--surface-2); color: var(--accent); border: 1px solid var(--border-strong); }
 .score__meta .share__btn { margin-left: auto; }
+@media (max-width: 639px) {
+  /* Keep consecutive boundaries from covering the composer or the feed. */
+  .toasts .toast[aria-live='off']:has(~ .toast[aria-live='off']) { display: none; }
+}

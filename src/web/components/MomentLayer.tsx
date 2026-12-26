@@ -58,11 +58,11 @@ function Scene({ kind }: { kind: BallEventKind }) {
       {kind === 'wicket' && (
         <>
           <path d="M8 92H358" className="moment__ground" />
-          <rect x="290" y="52" width="5" height="40" rx="2" className="moment__stump" />
-          <rect x="302" y="52" width="5" height="40" rx="2" className="moment__stump moment__middle" />
-          <rect x="291" y="48" width="14" height="3" rx="1.5" className="moment__bail moment__bail--a" />
-          <rect x="314" y="52" width="5" height="40" rx="2" className="moment__stump" />
-          <rect x="303" y="48" width="14" height="3" rx="1.5" className="moment__bail moment__bail--b" />
+          <rect x="220" y="52" width="5" height="40" rx="2" className="moment__stump" />
+          <rect x="232" y="52" width="5" height="40" rx="2" className="moment__stump moment__middle" />
+          <rect x="221" y="48" width="14" height="3" rx="1.5" className="moment__bail moment__bail--a" />
+          <rect x="244" y="52" width="5" height="40" rx="2" className="moment__stump" />
+          <rect x="233" y="48" width="14" height="3" rx="1.5" className="moment__bail moment__bail--b" />
           <Ball cls="moment__strike" />
         </>
       )}

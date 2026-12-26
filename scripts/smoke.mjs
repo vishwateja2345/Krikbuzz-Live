@@ -222,7 +222,14 @@ async function ballsAndNewBall() {
 
 async function wsReplay() {
   const head = await api('GET', `/api/matches/${MATCH}/balls?since=0&limit=1`);
-  const L = head.json?.lastSeq;
+  // A fresh demo database may contain just one delivery when health turns green.
+  let L = head.json?.lastSeq;
+  const deadline = performance.now() + 15_000;
+  while (Number.isInteger(L) && L < 4 && performance.now() < deadline) {
+    await sleep(500);
+    const next = await api('GET', `/api/matches/${MATCH}/balls?since=0&limit=1`);
+    L = next.json?.lastSeq;
+  }
   expect(Number.isInteger(L) && L >= 4, `need lastSeq >= 4 to test replay, got ${L}`);
   const rest = await api('GET', `/api/matches/${MATCH}/balls?since=${L - 3}&limit=10`);
   expect(rest.status === 200, `GET balls: ${describe(rest)}`);

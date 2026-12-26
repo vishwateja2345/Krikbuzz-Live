@@ -33,5 +33,5 @@ registerServiceWorker({
       durationMs: null,
       action: { label: 'Reload', onClick: applyUpdate },
     }),
-  onOfflineReady: () => toasts.push({ key: 'sw-offline', kind: 'success', text: 'Ready to work offline' }),
+  onOfflineReady: () => toasts.push({ key: 'sw-offline', durationMs: 1800, kind: 'success', text: 'Ready to work offline' }),
 });
