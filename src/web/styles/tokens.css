@@ -1,0 +1,58 @@
+/* Design tokens shared by every component. Components must use these variables instead of hard-coded colours. */
+:root {
+  color-scheme: dark;
+
+  --bg: #0b1220;
+  --bg-elev: #0f172a;
+  --surface: #111a2e;
+  --surface-2: #17223b;
+  --surface-3: #1d2a47;
+  --border: #243252;
+  --border-strong: #34466f;
+
+  --text: #e8eefc;
+  --text-2: #b6c2dc;
+  --muted: #8d9bb8;
+
+  --accent: #22c55e;
+  --accent-strong: #16a34a;
+  --accent-contrast: #04210f;
+  --accent-soft: rgba(34, 197, 94, 0.14);
+
+  --info: #60a5fa;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --danger-strong: #ef4444;
+  --purple: #c084fc;
+
+  /* ball chips */
+  --four: #3b82f6;
+  --six: #a855f7;
+  --wicket: #ef4444;
+  --wide: #f59e0b;
+  --dot: #475569;
+
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --focus: 0 0 0 3px rgba(96, 165, 250, 0.7);
+
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* minimum touch target */
+  --tap: 44px;
+  /* height of the fixed mobile bottom navigation (add it to page bottom padding) */
+  --bottom-nav: 64px;
+}

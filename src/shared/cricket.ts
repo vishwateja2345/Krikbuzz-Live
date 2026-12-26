@@ -1,7 +1,18 @@
-import type { Ball, Bucket, Dismissal, ExtraType } from './types';
+import type { Ball, Bucket, Dismissal, ExtraType, PredictionWindow } from './types';
 
 export const BALLS_PER_OVER = 6;
 export const BUCKETS: Bucket[] = ['0-5', '6-10', '11+'];
+
+/**
+ * The first over fans may still predict, derived from the latest delivery. Mirrors the server's nextOpenOver():
+ * once any ball of over N is bowled, over N+1 is the next open one (null when the game has no overs left).
+ */
+export function predictionWindowAfter(last: Ball | undefined, oversPerInnings = 20): PredictionWindow | null {
+  if (!last || last.matchEnd) return { innings: 1, over: 0 };
+  if (last.inningsEnd) return last.innings === 1 ? { innings: 2, over: 0 } : null;
+  if (last.over + 1 < oversPerInnings) return { innings: last.innings, over: last.over + 1 };
+  return last.innings === 1 ? { innings: 2, over: 0 } : null;
+}
 
 export function isBucket(x: unknown): x is Bucket {
   return x === '0-5' || x === '6-10' || x === '11+';
