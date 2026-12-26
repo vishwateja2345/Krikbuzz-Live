@@ -7,7 +7,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import type { AppContext } from '../context';
-import { AppError } from '../errors';
+import { AppError, isDatabaseUnavailable } from '../errors';
 import { NotFoundError } from '../services/matches';
 import { authRoutes } from './routes/auth';
 import { engagementRoutes } from './routes/engagement';
@@ -72,6 +72,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
       return reply.status(err.statusCode).send({ error: (err.code ?? 'bad_request').toLowerCase().replace(/^fst_err_/, ''), message: err.message });
     }
+    if (isDatabaseUnavailable(err)) {
+      req.log.error({ err: err.message, url: req.url.split('?')[0] }, 'database unavailable');
+      return reply.status(503).header('Retry-After', '5').send({ error: 'temporarily_unavailable', message: 'The service is catching its breath. Please try again in a few seconds.' });
+    }
     req.log.error({ err: err.message, stack: err.stack, url: req.url.split('?')[0] }, 'unhandled error');
     return reply.status(500).send({ error: 'internal_error', message: 'Something went wrong on our side' });
   });
@@ -92,10 +96,10 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       index: ['index.html'],
       // Without this the library adds "public, max-age=0" after setHeaders ran and replaces the policy chosen below.
       cacheControl: false,
-      setHeaders(res, path) {
-        if (NO_CACHE_FILES.has(basename(path))) res.setHeader('Cache-Control', 'no-cache');
-        else if (path.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        else res.setHeader('Cache-Control', 'public, max-age=86400');
+      setHeaders(reply, path) {
+        if (NO_CACHE_FILES.has(basename(path))) reply.header('Cache-Control', 'no-cache');
+        else if (path.includes('/assets/')) reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else reply.header('Cache-Control', 'public, max-age=86400');
       },
     });
   } else {
