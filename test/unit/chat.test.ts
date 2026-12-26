@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ModerationService, type ModerationVerdict } from '../../src/server/ai/moderation';
+import type { Config } from '../../src/server/config';
 import type { Db } from '../../src/server/db';
 import { AppError } from '../../src/server/errors';
 import { ChatService, MAX_CHAT_LENGTH, sanitizeChat } from '../../src/server/services/chat';
@@ -21,8 +22,9 @@ afterEach(async () => {
 
 class SpyLimiter extends MemoryLimiter {
   released: Array<{ key: string; token: string }> = [];
+  roomReleased: Array<{ key: string; token: string }> = [];
   override async release(key: string, token: string): Promise<void> {
-    this.released.push({ key, token });
+    (key.startsWith('chat-room:') ? this.roomReleased : this.released).push({ key, token });
     return super.release(key, token);
   }
 }
@@ -236,3 +238,52 @@ describe('ChatService.recent / prune', () => {
     expect(await stored(other.id)).toBe(1);
   });
 });
+
+describe('ChatService room limit', () => {
+  const room = (limit: number) => ({ limits: { chatRoomLimit: limit, chatRoomWindowMs: 10_000 } });
+
+  async function roomSetup(limit: number) {
+    const s = await seedMatch(db, uniqueMatchId('r'), { cfg: room(limit) });
+    const limiter = new SpyLimiter();
+    limiters.push(limiter);
+    const chat = new ChatService(s.cfg, db, s.matches, limiter, fakeModeration(() => ALLOWED), silentLog);
+    return { s, chat, limiter, id: s.matchId };
+  }
+
+  it('answers 429 with Retry-After data once the room is full, and the fan keeps their own allowance', async () => {
+    const { s, chat, id } = await roomSetup(3);
+    const [a, b, late] = [await makeUser(db, 'A'), await makeUser(db, 'B'), await makeUser(db, 'Late')];
+    await chat.post(a, id, 'one');
+    await chat.post(a, id, 'two');
+    await chat.post(b, id, 'three');
+    const err = await appError(chat.post(late, id, 'too many'));
+    expect(err).toMatchObject({ status: 429, code: 'chat_room_busy' });
+    expect(err.extra).toMatchObject({ retryAfterSeconds: expect.any(Number) });
+    expect(err.extra!.retryAfterSeconds as number).toBeGreaterThanOrEqual(1);
+    expect(await stored(id)).toBe(3);
+    expect(s.events.filter((e) => e.env.k === 'chat')).toHaveLength(3);
+    // The rejected attempt did not use up any of Late's own 5 messages: lifting the room cap lets all five through.
+    const open = new ChatService(testCfg(s.cfg, 1000), db, s.matches, (chat as any).limiter, fakeModeration(() => ALLOWED), silentLog);
+    for (let i = 0; i < 5; i++) await open.post(late, id, `msg ${i}`);
+    expect(await appError(open.post(late, id, 'sixth'))).toMatchObject({ status: 429, code: 'rate_limited' });
+  });
+
+  it('is per match, hands the room slot back when moderation blocks, and 0 turns it off', async () => {
+    const { s, chat, id } = await roomSetup(1);
+    const u = await makeUser(db, 'U');
+    const other = await seedMatch(db, uniqueMatchId('r'), { cfg: room(1) });
+    await chat.post(u, id, 'first');
+    expect(await appError(chat.post(u, id, 'second'))).toMatchObject({ code: 'chat_room_busy' });
+    await expect(chat.post(u, other.matchId, 'elsewhere')).resolves.toBeDefined();
+
+    const blocker = new ChatService(s.cfg, db, s.matches, new MemoryLimiter(), fakeModeration((t) => (t === 'bad' ? BLOCKED : ALLOWED)), silentLog);
+    limiters.push((blocker as any).limiter);
+    await appError(blocker.post(u, id, 'bad'));
+    await expect(blocker.post(u, id, 'good')).resolves.toBeDefined();
+
+    const off = await roomSetup(0);
+    for (let i = 0; i < 5; i++) await off.chat.post(u, off.id, `m${i}`);
+  });
+});
+
+const testCfg = (cfg: Config, roomLimit: number): Config => ({ ...cfg, limits: { ...cfg.limits, chatRoomLimit: roomLimit } });

@@ -43,8 +43,8 @@ x-app-env: &app-env
   DATABASE_URL: postgres://krikbuzz:krikbuzz@postgres:5432/krikbuzz
   DATABASE_SSL: "false"
   REDIS_URL: redis://redis:6379
-  # Demo defaults for local use only.
-  ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.live}
+  # Set both in the shell or .env to create an admin. Compose runs in production mode, so there are no demo defaults.
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   # Blank: generated once and stored in the shared database.
   JWT_SECRET: ${JWT_SECRET:-}

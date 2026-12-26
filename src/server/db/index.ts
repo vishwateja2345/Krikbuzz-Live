@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
 import type { Config } from '../config';
+import { lockDataDir } from './dirLock';
 
 export interface QueryResult<T> {
   rows: T[];
@@ -85,8 +86,15 @@ function createPg(cfg: Pick<Config, 'databaseUrl' | 'databaseSsl' | 'dbPoolMax'>
 
 async function createPglite(dir: string | undefined): Promise<Db> {
   if (dir) mkdirSync(dir, { recursive: true });
-  const db = new PGlite(dir);
-  await db.waitReady;
+  const unlock = dir ? lockDataDir(dir) : () => undefined;
+  let db: PGlite;
+  try {
+    db = new PGlite(dir);
+    await db.waitReady;
+  } catch (err) {
+    unlock();
+    throw err;
+  }
   return {
     kind: 'pglite',
     async query<T>(text: string, params?: unknown[]) {
@@ -110,7 +118,11 @@ async function createPglite(dir: string | undefined): Promise<Db> {
       );
     },
     async close() {
-      await db.close();
+      try {
+        await db.close();
+      } finally {
+        unlock();
+      }
     },
   };
 }

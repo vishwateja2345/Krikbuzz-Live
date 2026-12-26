@@ -1,6 +1,8 @@
 import type { DismissalKind } from '../../shared/types';
 import { phaseOf } from '../../shared/cricket';
 import { TEAMS } from '../../shared/teams';
+import { findRoleMismatch } from './roles';
+import { isOrdinaryStarter } from './starters';
 import { allowedNumbers, type BallLike, type CommentaryContext } from './templates';
 
 /** Grounding validators: the first violation is returned as a reason like `number_not_in_facts:57` (stable code before the colon). */
@@ -351,13 +353,21 @@ function isSentenceStart(text: string, idx: number): boolean {
   return c === '-' && sawSpace;
 }
 
-/** A capitalised word in the middle of a sentence that is not a known name is an invented person, place or team. */
+const CAPITALISED = /^\p{Lu}\p{Ll}/u;
+const SHOUTED = /^\p{Lu}{3,}$/u;
+
+/**
+ * A capitalised word that is not a known name is an invented person, place or team. Mid-sentence that is always so;
+ * at the start of a sentence, or when shouted in capitals, it must also be an ordinary English word.
+ */
 function checkProperNouns(text: string, toks: Tok[], allowedWords: ReadonlySet<string>): ValidationResult {
   for (const t of toks) {
-    if (t.num || t.raw.length < 2 || !/^\p{Lu}\p{Ll}/u.test(t.raw)) continue;
-    if (isSentenceStart(text, t.start)) continue;
+    if (t.num || t.raw.length < 2) continue;
+    const shouted = SHOUTED.test(t.raw);
+    if (!shouted && !CAPITALISED.test(t.raw)) continue;
     const w = stripPossessive(t.lower);
     if (allowedWords.has(w) || CAPITAL_OK.has(w) || NAME_INDEX.has(w)) continue;
+    if ((shouted || isSentenceStart(text, t.start)) && isOrdinaryStarter(w)) continue;
     return fail(`unknown_proper_noun:${t.raw}`);
   }
   return OK;
@@ -374,6 +384,7 @@ const DISMISSAL_VOCAB =
 const NON_WICKET_DISMISSAL =
   /\b(?:wickets?|dismiss(?:ed|al|es)?|caught|catch(?:es)?|lbw|leg before|stumped|stumping|run ?out|timber|castled|clean bowled|cleaned up|sent back|walks? back|departs?|departed|hit wicket|breakthrough|plumb|pavilion)\b/;
 const BOWLED_AS_DISMISSAL = /(?:\b(?:is|are|was|were|gets|got|been|being)|'s) bowled\b|\bbowled ?[!.]|\bbowled (?:him|them|'em|neck|through|round|around|all|out|over)\b/;
+const BOWLED_BY = /\bbowled by\b/;
 const OUT_AS_DISMISSAL = /\b(?:(?:is|are|was|were|given|looks) out|(?:he|she|that)'s out)\b(?! (?:of|to|there|here|wide|on|in|for|side)\b)|(?:^|[.!?] )out ?[!.,]/;
 const GONE_AS_DISMISSAL = /\bgone\b(?! (?:for|all|over|into|past|down|away|to|through|beyond|high|straight|flat|up|out of)\b)/;
 
@@ -409,8 +420,12 @@ type EventCheck = (b: BallLike, ctx: CommentaryContext, n: string, corpus: strin
 const checkDismissal: EventCheck = (b, _ctx, n) => {
   if (b.wicket) {
     if (!DISMISSAL_VOCAB.test(n)) return fail('event_mismatch:wicket_not_mentioned');
-    const contra = b.dismissal ? KIND_CONTRA[b.dismissal.kind].exec(n) : null;
-    return contra ? fail(`event_mismatch:dismissal_kind:${contra[0]}`) : OK;
+    const kind = b.dismissal?.kind;
+    const contra = kind ? KIND_CONTRA[kind].exec(n) : null;
+    if (contra) return fail(`event_mismatch:dismissal_kind:${contra[0]}`);
+    // Only a bowled or caught-and-bowled dismissal is "bowled by" the bowler.
+    const bowledClaim = kind && kind !== 'bowled' && kind !== 'caught_bowled' ? (BOWLED_AS_DISMISSAL.exec(n) ?? BOWLED_BY.exec(n)) : null;
+    return bowledClaim ? fail(`event_mismatch:dismissal_kind:${bowledClaim[0].trim()}`) : OK;
   }
   // "6 wickets down" or "won by 6 wickets" state a count (checked as a number); a fall of wicket is what is banned here.
   const withoutCounts = n.replace(/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) wickets?\b/g, ' ');
@@ -588,6 +603,8 @@ export function validateCommentaryLine(ball: BallLike, ctx: CommentaryContext, t
   if (!teamCheck.ok) return teamCheck;
   const proper = checkProperNouns(line, toks, new Set([...nameTokens(names), ...teamWords(teams)]));
   if (!proper.ok) return proper;
+  const misplaced = findRoleMismatch(ball, line);
+  if (misplaced) return fail(`role_mismatch:${misplaced}`);
 
   return checkPhrasing(n, corpus);
 }

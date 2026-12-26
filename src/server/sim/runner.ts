@@ -12,6 +12,7 @@ export class SimRunner {
   private readonly jitterMs = Math.floor(Math.random() * 30);
   private readonly lastOk = new Map<string, number>();
   private failures = 0;
+  private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly cfg: Config,
@@ -32,7 +33,10 @@ export class SimRunner {
   }
 
   private schedule(matchId: string, delayMs: number): void {
-    const t = setTimeout(() => void this.tick(matchId), delayMs);
+    const t = setTimeout(() => {
+      const run: Promise<void> = this.tick(matchId).finally(() => this.inFlight.delete(run));
+      this.inFlight.add(run);
+    }, delayMs);
     t.unref();
     this.timers.set(matchId, t);
   }
@@ -57,5 +61,10 @@ export class SimRunner {
     this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+  }
+
+  /** Resolves when no ball is being written any more: the database must stay open until then. */
+  async whenIdle(): Promise<void> {
+    await Promise.all(this.inFlight);
   }
 }

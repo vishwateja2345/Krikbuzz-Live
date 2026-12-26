@@ -57,7 +57,7 @@ Schema: [`db/migrations.ts`](../src/server/db/migrations.ts) (versioned, applied
 | `balls` | `(match_id, seq)`; index `(match_id, game_no, innings, over_no)` | Every delivery, incl. score snapshot, dismissal, commentary and its source | Last `RETAIN_GAMES` (2) games |
 | `users` | `id` uuid; unique `lower(email)` | scrypt hash, `role` (`fan`/`admin`) | Forever |
 | `predictions` | `id`; **unique `(match_id, game_no, innings, over_no, user_id)`** | Bucket, status (`pending`/`scored`/`void`), points | Forever (not pruned) |
-| `leaderboard` | `(match_id, user_id)`; index `(match_id, points desc, correct desc, updated_at)` | Running totals per match (cumulative across looping games) | Forever |
+| `leaderboard` | `(match_id, user_id)`; indexes `(match_id, points desc, correct desc, updated_at)` and `(match_id, points desc, correct desc)` (rank counts) | Running totals per match (cumulative across looping games) | Forever |
 | `chat_messages` | `id`; index `(match_id, id desc)` | Accepted messages | Newest 500 per match (janitor, about once a minute) |
 | `moderation_events` | `id` | Blocked text (cut to 300 chars), category, source | Forever (audit) |
 | `push_subscriptions` | `id`; unique `endpoint` | Web-push subscriptions per match, `last_sent_at` | Until the push service answers 404/410 or the fan unsubscribes |
@@ -172,6 +172,7 @@ One prediction per fan per over is enforced by the unique constraint with `INSER
 | `login-fail:<email>` | 10 / 5 min | slot handed back on success |
 | `chat:<user>` | 5 / 10 s | counts **accepted** messages; handed back when moderation blocks or the insert fails |
 | `chat-attempt:<user>` | 20 / 10 s | caps blocked attempts too (LLM cost guard) |
+| `chat-room:<match>` | 200 / 10 s (`CHAT_ROOM_RATE_LIMIT`) | all fans together; taken after the fan's own slot and handed back with it |
 | `predict:<user>` | 30 / 10 s | |
 | `ask:<user or ip>` | 12 / 60 s | |
 | `simulate:<admin>` | 30 / 10 s | |
@@ -184,7 +185,7 @@ One prediction per fan per over is enforced by the unique constraint with `INSER
 | Snapshot JSON | `Hub.snapshot` | Rebuilt only when the ring `version` changes (each ball, commentary upgrade, innings summary or status event) |
 | Serialised ball frames | `frameCache` in `hub.ts` (`WeakMap<Ball, string>`) | As long as the ball object is alive; dropped on a commentary upgrade |
 | Replay reads in flight | `MatchRuntime.reads` | Only while the query runs: identical `(since, limit)` reads share it |
-| Leaderboard top-N | `PredictionService.lbCache` | 750 ms, dropped when an over is scored |
+| Leaderboard top-N | `PredictionService.lbCache` | 750 ms and shared while in flight, dropped when an over is scored |
 | User by id | `UserRepo` | 10 s, max 10,000 entries |
 | Ask game facts | `FactsSource` | 1 s, re-read only when `last_seq` moved |
 | Ask answers | `TtlCache` | 30 s (5 s when the LLM was unavailable), keyed by match, last seq and question; identical in-flight questions share one computation |

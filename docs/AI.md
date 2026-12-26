@@ -44,7 +44,7 @@ Each provider also reads `<NAME>_MODEL` (comma-separated), `<NAME>_RPM`, `<NAME>
 ## Commentary (M6a)
 
 1. [`MatchService.deliver`](../src/server/services/matches.ts) stores the ball with `commentary` set to the **template** line (`ai/templates.ts`) and `commentarySource: 'template'`, then publishes it. Fans see this line immediately.
-2. After commit the ball listener calls `commentary.enqueue(d)` only while somebody is watching the match (a connected WebSocket client, or a snapshot, balls or match read in the last 3 minutes, see [`Activity`](../src/server/services/activity.ts)), so a free-tier daily allowance is not spent on an empty room. The call is O(1), synchronous and never calls the LLM. When fans return after an idle spell, the last 12 template balls are queued too (their tallies rebuilt from the stored balls by [`metaFromStored`](../src/server/ai/storedMeta.ts)). `AI_COMMENTARY=false` or no provider makes it a no-op.
+2. After commit the ball listener calls `commentary.enqueue(d)` only while somebody is watching the match (a connected WebSocket client, or a snapshot, balls or match read in the last 3 minutes, see [`Activity`](../src/server/services/activity.ts)), so a free-tier daily allowance is not spent on an empty room. With `REDIS_URL` (several instances) every ball is queued by the instance that delivered it, because the fans may be connected to another one. The call is O(1), synchronous and never calls the LLM. When fans return after an idle spell, the last 12 template balls are queued too (their tallies rebuilt from the stored balls by [`metaFromStored`](../src/server/ai/storedMeta.ts)). `AI_COMMENTARY=false` or no provider makes it a no-op.
 3. [`CommentaryService`](../src/server/ai/commentary.ts) batches up to `AI_COMMENTARY_BATCH` (6) pending balls of one match into **one** request, so a 12-requests-per-minute budget covers a ball every 2.5 s with room to spare. A partial batch waits at most `min(max(batch * SIM_INTERVAL_MS, 3 s), 15 s)`; calls start at least 1 s apart; at most 40 balls queue (older ones keep the template); a failed call backs off 4 s, 8 s ... 60 s and a ball gives up after 3 attempts.
 4. The model sees, per ball, only a JSON of verified facts (`deliveryFacts`: players, runs, extras, wicket, shot, direction, delivery, score, target, tallies, milestone, end of over or innings) and the rules in `COMMENTARY_SYSTEM`.
 5. Each returned line goes through `validateCommentaryLine`. Accepted lines are written with `updateCommentary` (`commentary_source = 'llm'`) and published as `commentary` frames; rejected or missing lines leave the template in place. `GET /api/ready` exposes counters (`upgraded`, `templateKept`, `dropped`, `rejected` by reason).
@@ -58,7 +58,8 @@ Each provider also reads `<NAME>_MODEL` (comma-separated), `<NAME>_RPM`, `<NAME>
 | Events | wicket not mentioned or wrong dismissal kind; dismissal words on a non-wicket; six words on a four and vice versa; boundary words without a boundary; "no run" on a scoring ball; wide or no-ball mismatch; free hit; over, innings or match end claimed too early; wrong winner | `event_mismatch:<what>` |
 | Numbers | every number (digits or words, ordinals, "forty-five") must be a fact of this ball, and a number beside "runs", "wickets", "balls", "overs" must match that kind of fact; counts of fours or sixes are never facts | `number_not_in_facts:<n>`, `number_unit_mismatch` |
 | Names and teams | league names or teams that are not part of this ball | `name_not_in_facts`, `team_not_in_facts` |
-| Proper nouns | a capitalised word mid-sentence that is not a name, team or known word | `unknown_proper_noun:<word>` |
+| Proper nouns | a capitalised word that is not a name, team or known word: mid-sentence, or at the start of a sentence unless it is an ordinary English or cricket word | `unknown_proper_noun:<word>` |
+| Roles | a name attached to the wrong job: who bats, bowls, is out, takes the catch or stumping, and "bowled by" on any dismissal that is not bowled or caught and bowled | `role_mismatch:<name>`, `event_mismatch:dismissal_kind` |
 | Phrasing | a placement ("midwicket"), shot ("pull") or delivery ("yorker") the ball's own `shot`, `direction`, `delivery` text does not contain | `direction_not_in_facts`, `shot_not_in_facts`, `delivery_not_in_facts` |
 
 Real validator output for a four (`Goud to Mukherjee`, sweep to fine leg, 7/0 after 0.2):
@@ -74,7 +75,7 @@ REJECT  direction_not_in_facts:midwicket        Mukherjee pulls it through midwi
 REJECT  unsupported_claim:record                FOUR! Mukherjee finds the boundary, a record for the tournament.
 ```
 
-Known gaps (see [WALKTHROUGH.md](WALKTHROUGH.md#2-how-do-you-stop-the-ai-from-inventing-stats)): names and events are checked for membership, not for who did what, and an unknown name at the start of a sentence is not flagged.
+Known gaps (see [WALKTHROUGH.md](WALKTHROUGH.md#2-how-do-you-stop-the-ai-from-inventing-stats)): role checks are pattern based, so a mistake phrased in an unusual way can pass, and innings summaries and catch-up have no per-delivery roles to check.
 
 ## Moderation (M5)
 

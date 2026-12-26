@@ -55,6 +55,9 @@ export interface Config {
   limits: {
     chatLimit: number;
     chatWindowMs: number;
+    /** Chat messages accepted per match per chatRoomWindowMs, across all fans (0 turns the room cap off). */
+    chatRoomLimit: number;
+    chatRoomWindowMs: number;
     askLimit: number;
     askWindowMs: number;
     authLimit: number;
@@ -319,6 +322,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotenv?
     limits: {
       chatLimit: num(env, 'CHAT_RATE_LIMIT', 5, LIMIT),
       chatWindowMs: num(env, 'CHAT_RATE_WINDOW_MS', 10_000, WINDOW_MS),
+      chatRoomLimit: num(env, 'CHAT_ROOM_RATE_LIMIT', 200, LIMIT),
+      chatRoomWindowMs: num(env, 'CHAT_ROOM_RATE_WINDOW_MS', 10_000, WINDOW_MS),
       askLimit: num(env, 'ASK_RATE_LIMIT', 60, LIMIT),
       askWindowMs: num(env, 'ASK_RATE_WINDOW_MS', 60_000, WINDOW_MS),
       authLimit: num(env, 'AUTH_RATE_LIMIT', 120, LIMIT),

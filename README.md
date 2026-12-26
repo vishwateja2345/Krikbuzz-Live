@@ -116,7 +116,8 @@ Every setting is optional locally; the full list with defaults is [.env.example]
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | demo pair outside production; none in production | Admin account created at start-up |
 | `JWT_SECRET` | generated once, stored in the DB | Pin or rotate |
 | `SIM_INTERVAL_MS`, `SIM_OVERS`, `RETAIN_GAMES` | 2500, 20, 2 | Demo cadence, innings length, games kept |
-| `CHAT_RATE_LIMIT`, `CHAT_RATE_WINDOW_MS` | 5, 10000 | Chat limit |
+| `CHAT_RATE_LIMIT`, `CHAT_RATE_WINDOW_MS` | 5, 10000 | Chat limit per fan |
+| `CHAT_ROOM_RATE_LIMIT`, `CHAT_ROOM_RATE_WINDOW_MS` | 200, 10000 | Chat messages per match from all fans together (0 = off) |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`, `OPENAI_COMPAT_BASE_URL` | blank | LLM providers (see below) |
 | `TRUST_PROXY`, `CORS_ORIGINS`, `LOG_LEVEL` | off, `*`, `info` | Deployment behaviour |
 
@@ -141,8 +142,8 @@ No key is required: commentary falls back to templates, Ask to template answers,
 
 Local checks passed with PostgreSQL and Redis, including two app instances, plus 19/19 API smoke checks. A 50-client loopback run delivered all 14 balls to every client across 20 reconnects. The maximum arrival spread was 1.74 ms. Repeat the load test on the public host to measure deployment latency.
 
-- Groq (`openai/gpt-oss-20b`) passed local live probes for JSON, commentary and moderation. Ask returned a grounded top scorer and refused an outcome prediction. The server retains deterministic lines when a provider is unavailable or output fails validation. Device push delivery remains unverified.
-- The Docker image and compose stack were validated statically and are built by the CI `docker` job; they had not been built locally.
+- Groq passed live probes for JSON, commentary and moderation (`openai/gpt-oss-20b` had spent its daily allowance, so the router moved to `openai/gpt-oss-120b` by itself). Ask returned a grounded top scorer and refused an outcome prediction. The server retains deterministic lines when a provider is unavailable or output fails validation. Device push delivery remains unverified.
+- The Docker image was built and run in production mode locally and passed the 19 smoke checks; the compose stack (2 instances, Postgres, Redis, Caddy) is built by the CI `docker` job.
 - Commentary validators check numbers, names and events but not who did what; moderation rules miss spaced-out letters ([AI.md](docs/AI.md), [WALKTHROUGH.md](docs/WALKTHROUGH.md)).
 - At very large scale the per-over leaderboard reads and chat broadcast break before the ball feed does ([ranked list](docs/WALKTHROUGH.md#3-what-breaks-first-at-100000-fans)).
 - `predictions`, `leaderboard` and `moderation_events` are never pruned; tokens are stateless (no revocation); no automated browser end-to-end suite.

@@ -170,6 +170,14 @@ create table if not exists innings_summaries (
 );
 `,
   },
+  {
+    version: 2,
+    name: 'leaderboard rank index',
+    sql: `
+-- A fan's rank counts the rows strictly ahead, so it only needs (points, correct) order.
+create index if not exists leaderboard_rank_idx2 on leaderboard (match_id, points desc, correct desc);
+`,
+  },
 ];
 
 const MIGRATION_LOCK = 727001;

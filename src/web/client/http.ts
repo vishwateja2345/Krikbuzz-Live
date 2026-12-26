@@ -87,11 +87,14 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (!res.ok) {
     if (res.status === 401 && token && opts.auth !== false) setToken(null);
     const code = typeof data?.error === 'string' ? data.error : `http_${res.status}`;
-    const message = typeof data?.message === 'string' ? data.message : res.statusText || 'Request failed';
+    const message = typeof data?.message === 'string' ? data.message : status5xx(res.status) ? 'The server had a problem. Please try again in a moment.' : 'The request failed. Please try again.';
     throw new ApiError(res.status, code, message, data);
   }
   return data as T;
 }
+
+/** A proxy error page is not JSON, so there is no server message to show. */
+const status5xx = (status: number): boolean => status >= 500;
 
 /** ws:// or wss:// URL on the current origin, e.g. wsUrl('/ws?matchId=demo'). */
 export function wsUrl(pathAndQuery: string): string {

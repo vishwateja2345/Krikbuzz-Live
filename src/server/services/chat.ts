@@ -72,15 +72,31 @@ export class ChatService {
       );
     }
 
+    // Checked after the fan's own limit and handed back with it, so a busy room never uses up a fan's allowance.
+    const roomKey = `chat-room:${matchId}`;
+    let roomToken = '';
+    if (this.cfg.limits.chatRoomLimit > 0) {
+      const room = await this.limiter.acquire(roomKey, this.cfg.limits.chatRoomLimit, this.cfg.limits.chatRoomWindowMs);
+      if (!room.ok) {
+        await this.limiter.release(key, slot.token);
+        throw tooMany('The chat is very busy right now. Please try again in a moment.', room.retryAfterMs, 'chat_room_busy');
+      }
+      roomToken = room.token;
+    }
+    const giveBack = async (): Promise<void> => {
+      await this.limiter.release(key, slot.token);
+      if (roomToken) await this.limiter.release(roomKey, roomToken);
+    };
+
     let verdict;
     try {
       verdict = await this.moderation.check(text);
     } catch (err) {
-      await this.limiter.release(key, slot.token);
+      await giveBack();
       throw err;
     }
     if (!verdict.allowed) {
-      await this.limiter.release(key, slot.token);
+      await giveBack();
       this.db
         .query('insert into moderation_events (match_id, user_id, text, category, source) values ($1, $2, $3, $4, $5)', [
           matchId,
@@ -104,7 +120,7 @@ export class ChatService {
       );
       message = toDTO(rows[0]!);
     } catch (err) {
-      await this.limiter.release(key, slot.token);
+      await giveBack();
       throw err;
     }
     // The message is stored: a bus hiccup must not turn an accepted message into an error for the sender.

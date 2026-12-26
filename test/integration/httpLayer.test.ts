@@ -240,6 +240,23 @@ describe('operational endpoints', () => {
     expect(res.json.push).not.toHaveProperty('lastError');
   });
 
+  it('answers 503 from /api/ready when the database is down, while /api/health stays a liveness check', async () => {
+    const db = srv.ctx.db;
+    const original = db.query;
+    db.query = (async () => {
+      throw new Error('connection refused');
+    }) as typeof original;
+    try {
+      const res = await srv.getJson('/api/ready');
+      expect(res.status).toBe(503);
+      expect(res.json).toMatchObject({ status: 'degraded', db: { ok: false } });
+      expect(res.text).not.toContain('connection refused');
+      expect((await srv.getJson('/api/health')).json).toEqual({ status: 'ok' });
+    } finally {
+      db.query = original;
+    }
+  });
+
   it('publishes the client configuration, including the chat limit', async () => {
     const res = await srv.getJson('/api/config');
     expect(res.json).toMatchObject({ matchId: 'demo', features: { ai: false, push: true, redis: false }, limits: { chat: { limit: 5, windowMs: 10_000 } }, version: expect.any(String) });

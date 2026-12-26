@@ -13,5 +13,7 @@ export function describeError(err: unknown, fallback = 'Something went wrong. Pl
     return wait ? `Too many requests. Try again in ${wait}s.` : 'Too many requests. Please wait a moment and try again.';
   }
   if (err.status >= 500) return 'The server had a problem. Please try again in a moment.';
+  // An unknown route (an old server, a wrong proxy) answers with a path: that is for developers, not for fans.
+  if (err.status === 404 && (err.code === 'not_found' || err.code === 'http_404')) return 'This is not available right now. Please try again in a moment.';
   return err.message || fallback;
 }

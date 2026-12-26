@@ -38,6 +38,10 @@ const MAX_CACHED_READS = 8;
 /** Pings go out in this many slices per interval so one heartbeat never stalls the loop for every client at once. */
 const HEARTBEAT_SLICES = 20;
 
+/** Viewer counts are checked this often, and a match gets at most one viewers frame per VIEWERS_MIN_GAP_MS. */
+const VIEWERS_TICK_MS = 1000;
+const VIEWERS_MIN_GAP_MS = 5000;
+
 /** Serialized ball frames: a ball is stringified once, however many clients and replays need it. */
 const frameCache = new WeakMap<Ball, string>();
 
@@ -72,6 +76,9 @@ class MatchRuntime {
   warming: Promise<void> | undefined;
   /** Recent database replay reads by `since:limit`, so a mass replay from the same point costs one query. */
   reads = new Map<string, Promise<Ball[]>>();
+  /** The count last pushed to this match's clients and when (-1: nothing pushed yet). */
+  viewersSent = -1;
+  viewersAt = 0;
 
   constructor(readonly id: string) {}
 }
@@ -91,6 +98,7 @@ export class Hub {
   private readonly perIp = new Map<string, number>();
   private pingTimer: NodeJS.Timeout | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
+  private viewersTimer: NodeJS.Timeout | undefined;
   private closing = false;
   private heartbeatTick = 0;
   private turns: Array<() => void> = [];
@@ -109,12 +117,15 @@ export class Hub {
     // Safety net for a lost bus message or a crashed publisher: poll the DB when a match has been silent.
     this.pollTimer = setInterval(() => void this.watchdog(), 3000);
     this.pollTimer.unref();
+    this.viewersTimer = setInterval(() => this.pushViewers(), VIEWERS_TICK_MS);
+    this.viewersTimer.unref();
   }
 
   async stop(): Promise<void> {
     this.closing = true;
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.viewersTimer) clearInterval(this.viewersTimer);
     for (const rt of this.runtimes.values()) for (const c of rt.clients) c.ws.close(1001, 'server shutting down');
   }
 
@@ -144,6 +155,32 @@ export class Hub {
 
   viewers(matchId: string): number {
     return this.runtimes.get(matchId)?.clients.size ?? 0;
+  }
+
+  /**
+   * Tells each match's clients how many sockets this instance holds, when the number changed and the match has not had
+   * a frame in the last VIEWERS_MIN_GAP_MS. With several instances every one reports its own count (not a total).
+   */
+  pushViewers(now = Date.now()): void {
+    for (const rt of this.runtimes.values()) {
+      const n = rt.clients.size;
+      if (n === 0 || n === rt.viewersSent || now - rt.viewersAt < VIEWERS_MIN_GAP_MS) continue;
+      rt.viewersSent = n;
+      rt.viewersAt = now;
+      const frame = JSON.stringify({ type: 'viewers', matchId: rt.id, viewers: n });
+      for (const c of rt.clients) this.sendViewers(c, frame);
+    }
+  }
+
+  /** Never queued and never dropping a client: a client that is replaying or has a backlog just gets the next one. */
+  private sendViewers(c: Client, frame: string): void {
+    if (c.closed || c.mode !== 'live' || c.ws.readyState !== WebSocket.OPEN) return;
+    if (c.ws.bufferedAmount > this.cfg.ws.maxBufferedBytes / 4) return;
+    try {
+      c.ws.send(frame);
+    } catch {
+      this.kill(c);
+    }
   }
 
   lastSeq(matchId: string): number {

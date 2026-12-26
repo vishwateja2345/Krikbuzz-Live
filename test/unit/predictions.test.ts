@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../src/server/errors';
 import type { Db } from '../../src/server/db';
 import { PredictionService } from '../../src/server/services/predictions';
@@ -396,5 +396,57 @@ describe('leaderboard', () => {
     await play(s, dots(6));
     await preds.scoreOver(id, 1, 1, 0);
     expect((await preds.leaderboard(id)).map((e) => e.points)).toEqual([10]);
+  });
+});
+
+describe('rankOf and the shared leaderboard read', () => {
+  const OLD_RANK = `with ranked as (
+      select l.user_id, l.points, l.correct, rank() over (order by l.points desc, l.correct desc)::int as rank
+        from leaderboard l join users u on u.id = l.user_id where l.match_id = $1
+    ) select user_id, rank from ranked`;
+
+  it('gives the same rank as the old window query on random boards, with many ties', async () => {
+    const { preds, id } = await setup();
+    let seed = 7;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    for (let i = 0; i < 80; i++) {
+      const u = await makeUser(db, `Fan ${i}`);
+      await db.query('insert into leaderboard (match_id, user_id, points, correct) values ($1, $2, $3, $4)', [id, u.id, rnd(8) * 3, rnd(4)]);
+    }
+    const expected = (await db.query<{ user_id: string; rank: number }>(OLD_RANK, [id])).rows;
+    expect(new Set(expected.map((r) => r.rank)).size).toBeLessThan(expected.length);
+    for (const r of expected) expect((await preds.rankOf(id, r.user_id))?.rank).toBe(r.rank);
+  });
+
+  it('adds the covering index in a new migration', async () => {
+    const { rows } = await db.query<{ n: number }>("select count(*)::int as n from pg_indexes where schemaname = current_schema() and indexname = 'leaderboard_rank_idx2'");
+    expect(rows[0]!.n).toBe(1);
+  });
+
+  it('runs one query for simultaneous and immediately repeated reads, and a score starts a fresh one', async () => {
+    const { s, preds, id } = await setup();
+    const u = await makeUser(db, 'Shared');
+    await preds.create(u.id, id, { innings: 1, over: 0, bucket: '0-5' });
+    const query = vi.spyOn(db, 'query');
+    const reads = () => query.mock.calls.filter((c) => String(c[0]).includes('rank() over')).length;
+    const [a, b, c] = await Promise.all([preds.leaderboard(id), preds.leaderboard(id, 10), preds.leaderboard(id, 3)]);
+    expect(reads()).toBe(1);
+    expect(a).toEqual(b);
+    expect(c).toEqual(a);
+    await preds.leaderboard(id);
+    expect(reads()).toBe(1);
+    await play(s, dots(6));
+    await preds.scoreOver(id, 1, 1, 0);
+    expect((await preds.leaderboard(id))[0]!.points).toBe(10);
+    expect(reads()).toBe(2);
+    query.mockRestore();
+  });
+
+  it('does not keep a failed read', async () => {
+    const { preds, id } = await setup();
+    const query = vi.spyOn(db, 'query').mockRejectedValueOnce(new Error('db down'));
+    await expect(preds.leaderboard(id)).rejects.toThrow('db down');
+    query.mockRestore();
+    await expect(preds.leaderboard(id)).resolves.toEqual([]);
   });
 });

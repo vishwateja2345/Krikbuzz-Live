@@ -444,11 +444,25 @@ describe('LiveProvider realtime', () => {
     expect(live.ballIntervalMs).toBe(2500);
   });
 
-  it('refreshes the viewer count every 15 seconds', async () => {
+  it('refreshes the viewer count by polling every 60 seconds as a fallback', async () => {
     await liveAt(5);
     expect(live.viewers).toBe(7);
     await flush(15_000);
+    expect(live.viewers).toBe(7);
+    await flush(45_000);
     expect(live.viewers).toBe(99);
+  });
+
+  it('takes the viewer count from a viewers frame for the same match and ignores others and bad values', async () => {
+    const ws = await liveAt(5);
+    frame({ type: 'viewers', matchId: 'demo', viewers: 1234 }, ws);
+    await flush(20);
+    expect(live.viewers).toBe(1234);
+    frame({ type: 'viewers', matchId: 'other', viewers: 5 }, ws);
+    frame({ type: 'viewers', matchId: 'demo', viewers: -3 }, ws);
+    frame({ type: 'viewers', matchId: 'demo', viewers: 'many' }, ws);
+    await flush(20);
+    expect(live.viewers).toBe(1234);
   });
 
   it('keeps its clock estimate from serverTime so live detection survives a wrong device clock', async () => {

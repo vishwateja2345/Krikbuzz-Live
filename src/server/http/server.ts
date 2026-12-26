@@ -28,6 +28,8 @@ export async function startServer(cfg: Config, log?: Logger): Promise<RunningSer
   try {
     const app = await buildApp(ctx);
     const wss = attachWebSocket(app.server, ctx);
+    // Before the port opens, so the first visitor of a fresh database never gets a 404 for the demo match.
+    if (cfg.sim.enabled) await ctx.matches.ensureMatch(cfg.sim.matchId, { mode: 'auto', overs: cfg.sim.oversPerInnings });
     await app.listen({ port: cfg.port, host: cfg.host });
     await ctx.startBackground();
     const port = (app.server.address() as AddressInfo).port;

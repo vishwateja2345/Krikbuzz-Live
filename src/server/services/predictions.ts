@@ -36,13 +36,57 @@ const toDTO = (r: PredictionRow): PredictionDTO => ({
 
 const COLS = 'id, match_id, game_no, innings, over_no, bucket, status, points, actual_runs, actual_bucket, created_at';
 
+interface EntryRow {
+  user_id: string;
+  name: string;
+  points: number;
+  correct: number;
+  near: number;
+  scored: number;
+  rank: number;
+}
+
+const toEntry = (r: EntryRow): LeaderboardEntry => ({
+  rank: r.rank,
+  userId: r.user_id,
+  name: r.name,
+  points: r.points,
+  correct: r.correct,
+  near: r.near,
+  scored: r.scored,
+});
+
+const LEADERBOARD_TTL_MS = 750;
+
+/** One leaderboard read, shared by callers while it is in flight and for LEADERBOARD_TTL_MS after it finishes. */
+class LeaderboardRead {
+  private doneAt = 0;
+  private count = -1;
+
+  constructor(
+    readonly fetched: number,
+    readonly read: Promise<LeaderboardEntry[]>,
+  ) {}
+
+  finish(count: number): void {
+    this.count = count;
+    this.doneAt = Date.now();
+  }
+
+  /** It must hold enough rows, or the whole board (it came back shorter than it asked for). */
+  reusableFor(want: number): boolean {
+    if (this.count < 0) return this.fetched >= want;
+    return Date.now() - this.doneAt < LEADERBOARD_TTL_MS && (this.fetched >= want || this.count < this.fetched);
+  }
+}
+
 export interface ScoredOver {
   over: OverResult;
   scored: Array<{ userId: string; prediction: PredictionDTO }>;
 }
 
 export class PredictionService {
-  private lbCache = new Map<string, { at: number; rows: LeaderboardEntry[]; fetched: number }>();
+  private lbCache = new Map<string, LeaderboardRead>();
 
   constructor(
     private readonly db: Db,
@@ -213,10 +257,21 @@ export class PredictionService {
   async leaderboard(matchId: string, limit = 50): Promise<LeaderboardEntry[]> {
     const want = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 50;
     const cached = this.lbCache.get(matchId);
-    // The cache may only answer when it holds enough rows, or the whole board (it came back shorter than it asked for).
-    if (cached && Date.now() - cached.at < 750 && (cached.rows.length >= want || cached.rows.length < cached.fetched)) return cached.rows.slice(0, want);
+    if (cached?.reusableFor(want)) return (await cached.read).slice(0, want);
     const fetched = Math.max(want, 50);
-    const { rows } = await this.db.query<{ user_id: string; name: string; points: number; correct: number; near: number; scored: number; rank: number }>(
+    const entry = new LeaderboardRead(fetched, this.fetchLeaderboard(matchId, fetched));
+    this.lbCache.set(matchId, entry);
+    entry.read.then(
+      (rows) => entry.finish(rows.length),
+      () => {
+        if (this.lbCache.get(matchId) === entry) this.lbCache.delete(matchId);
+      },
+    );
+    return (await entry.read).slice(0, want);
+  }
+
+  private async fetchLeaderboard(matchId: string, fetched: number): Promise<LeaderboardEntry[]> {
+    const { rows } = await this.db.query<EntryRow>(
       `with ranked as (
          select l.user_id, u.name, l.points, l.correct, l.near, l.scored, l.updated_at,
                 rank() over (order by l.points desc, l.correct desc)::int as rank
@@ -224,21 +279,21 @@ export class PredictionService {
        ) select * from ranked order by rank, updated_at, name limit $2`,
       [matchId, fetched],
     );
-    const entries = rows.map((r) => ({ rank: r.rank, userId: r.user_id, name: r.name, points: r.points, correct: r.correct, near: r.near, scored: r.scored }));
-    this.lbCache.set(matchId, { at: Date.now(), rows: entries, fetched });
-    return entries.slice(0, want);
+    return rows.map(toEntry);
   }
 
+  /**
+   * One fan's row and rank without ranking the whole board. rank() is 1 + the rows strictly ahead (more points, or the
+   * same points and more correct), so ties share a rank. Both counts are range scans on leaderboard_rank_idx2.
+   */
   async rankOf(matchId: string, userId: string): Promise<LeaderboardEntry | null> {
-    const { rows } = await this.db.query<{ user_id: string; name: string; points: number; correct: number; near: number; scored: number; rank: number }>(
-      `with ranked as (
-         select l.user_id, u.name, l.points, l.correct, l.near, l.scored,
-                rank() over (order by l.points desc, l.correct desc)::int as rank
-           from leaderboard l join users u on u.id = l.user_id where l.match_id = $1
-       ) select * from ranked where user_id = $2`,
+    const { rows } = await this.db.query<EntryRow>(
+      `select l.user_id, u.name, l.points, l.correct, l.near, l.scored,
+              (1 + (select count(*) from leaderboard o where o.match_id = l.match_id and o.points > l.points)
+                 + (select count(*) from leaderboard o where o.match_id = l.match_id and o.points = l.points and o.correct > l.correct))::int as rank
+         from leaderboard l join users u on u.id = l.user_id where l.match_id = $1 and l.user_id = $2`,
       [matchId, userId],
     );
-    const r = rows[0];
-    return r ? { rank: r.rank, userId: r.user_id, name: r.name, points: r.points, correct: r.correct, near: r.near, scored: r.scored } : null;
+    return rows[0] ? toEntry(rows[0]) : null;
   }
 }

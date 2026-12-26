@@ -57,6 +57,8 @@ function dispatch(handlers: BusHandler[], matchId: string, env: BusEnvelope, log
 }
 
 const PREFIX = 'kb:ev:';
+/** How long start-up waits for Redis before going on without it. */
+const START_WAIT_MS = 3000;
 
 /**
  * Redis pub/sub fan-out between instances. Redis delivers at most once, so the hub never trusts it for
@@ -68,6 +70,10 @@ export class RedisBus implements Bus {
   private pub: Redis | undefined;
   private sub: Redis | undefined;
   private ok = false;
+  private subscribed!: () => void;
+  private readonly firstSubscription = new Promise<void>((resolve) => {
+    this.subscribed = resolve;
+  });
 
   constructor(
     private readonly url: string,
@@ -85,8 +91,8 @@ export class RedisBus implements Bus {
     for (const [name, c] of [['pub', this.pub], ['sub', this.sub]] as const) {
       c.on('error', (err) => this.log.warn({ err: err.message, conn: name }, 'redis error'));
       c.on('ready', () => {
-        if (name === 'sub') this.ok = true;
         this.log.info({ conn: name }, 'redis ready');
+        if (name === 'sub') void this.subscribe();
       });
       // 'close' fires on every lost connection (ioredis then reconnects); 'end' only when it gives up.
       for (const ev of ['close', 'end'] as const) {
@@ -104,8 +110,26 @@ export class RedisBus implements Bus {
       }
       dispatch(this.handlers, channel.slice(PREFIX.length), env, this.log);
     });
-    await this.sub.psubscribe(`${PREFIX}*`);
-    this.ok = true;
+    // Redis is an accelerator, not a dependency: without it the server starts anyway and subscribes once Redis answers.
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, START_WAIT_MS);
+    });
+    await Promise.race([this.firstSubscription, waited]);
+    clearTimeout(timer);
+    if (!this.ok) this.log.warn('Redis is not reachable: starting without it, events stay on this instance until it answers');
+  }
+
+  /** Runs on every (re)connection. */
+  private async subscribe(): Promise<void> {
+    try {
+      await this.sub?.psubscribe(`${PREFIX}*`);
+      this.ok = true;
+      this.subscribed();
+    } catch (err) {
+      // The connection dropped meanwhile: the next 'ready' tries again.
+      this.log.warn({ err: (err as Error).message }, 'redis subscribe failed');
+    }
   }
 
   healthy(): boolean {
@@ -128,7 +152,13 @@ export class RedisBus implements Bus {
   }
 
   async close(): Promise<void> {
-    await Promise.allSettled([this.pub?.quit(), this.sub?.quit()]);
+    await Promise.allSettled(
+      [this.pub, this.sub].map(async (c) => {
+        // quit() on a connection that is down would wait for a reconnection.
+        if (c?.status === 'ready') await c.quit();
+        else c?.disconnect();
+      }),
+    );
   }
 }
 

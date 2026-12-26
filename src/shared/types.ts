@@ -208,6 +208,8 @@ export type ServerEvent =
   | { type: 'prediction_result'; matchId: string; prediction: PredictionDTO; rank: number | null }
   | { type: 'innings_summary'; matchId: string; summary: InningsSummaryDTO }
   | { type: 'status'; matchId: string; status: MatchStatus; game: number; result: string | null; ts: number }
+  /** Sockets connected to the instance that sent it. Not part of the ball sequence: it is never replayed or queued. */
+  | { type: 'viewers'; matchId: string; viewers: number }
   | { type: 'resync'; matchId: string; reason: string; lastSeq: number };
 
 export type AskIntent =

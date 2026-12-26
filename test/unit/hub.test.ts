@@ -784,3 +784,88 @@ describe('Hub: randomised delivery (drops, reordering, reconnects, slow reads)',
     expect(probes.length).toBeGreaterThan(10);
   });
 });
+
+describe('Hub: viewer count frames', () => {
+  const viewersOf = (w: FakeWs) => w.ofType('viewers').map((f) => f.viewers as number);
+
+  async function live(hub: Hub, id: string, n: number, since?: number): Promise<FakeWs[]> {
+    const out: FakeWs[] = [];
+    for (let i = 0; i < n; i++) {
+      const w = socket();
+      await hub.attach(asWs(w), { matchId: id, since, userId: null, ip: ip(i + 1) });
+      out.push(w);
+    }
+    return out;
+  }
+
+  it('pushes the count to every live client, only when it changed and at most once per gap', async () => {
+    const { id } = await seed(3);
+    const hub = newHub();
+    await hub.warm(id);
+    const [a, b] = await live(hub, id, 2);
+    hub.pushViewers(10_000);
+    expect(a!.ofType('viewers')).toEqual([{ type: 'viewers', matchId: id, viewers: 2 }]);
+    expect(viewersOf(b!)).toEqual([2]);
+    hub.pushViewers(11_000); // unchanged
+    expect(viewersOf(a!)).toEqual([2]);
+    const [c] = await live(hub, id, 1);
+    hub.pushViewers(11_001); // changed, but too soon after the last one
+    expect(viewersOf(a!)).toEqual([2]);
+    hub.pushViewers(15_000);
+    expect(viewersOf(a!)).toEqual([2, 3]);
+    expect(viewersOf(c!)).toEqual([3]);
+    expect(hub.viewers(id)).toBe(3);
+  });
+
+  it('is sent by the timer without anyone calling it', async () => {
+    const { id } = await seed(1);
+    const hub = newHub();
+    hub.start();
+    await hub.warm(id);
+    const [a] = await live(hub, id, 1);
+    await waitFor(() => viewersOf(a!).length === 1, 3000, 'a viewers frame');
+    expect(viewersOf(a!)).toEqual([1]);
+  });
+
+  it('never sits in front of balls: not to slow sockets, not to replaying clients, and the ball order is untouched', async () => {
+    const { s, id } = await seed(5);
+    const hub = newHub({ maxBufferedBytes: 4000 });
+    await hub.warm(id);
+    const [fast, slow] = await live(hub, id, 2);
+    const [replaying] = await live(hub, id, 1, 0);
+    replaying!.bufferedAmount = 0;
+    slow!.bufferedAmount = 2500; // over a quarter of the limit, still under the limit that drops a client
+    const [b6, b7, b8] = await more(s, 3);
+    hub.ingest(id, env(b6!));
+    hub.pushViewers(10_000);
+    hub.ingest(id, env(b7!));
+    hub.pushViewers(20_000);
+    hub.ingest(id, env(b8!));
+    expect(viewersOf(slow!)).toEqual([]);
+    expect(slow!.closes).toEqual([]);
+    expect(slow!.seqs()).toEqual([6, 7, 8]);
+    expect(fast!.seqs()).toEqual([6, 7, 8]);
+    expect(viewersOf(fast!)).toEqual([3]);
+    // a viewers frame is not a ball: it did not move the sequence and is not queued for later
+    expect(hub.lastSeq(id)).toBe(8);
+    slow!.bufferedAmount = 0;
+    hub.pushViewers(40_000);
+    expect(viewersOf(slow!)).toEqual([]);
+  });
+
+  it('does not push to a client that is still replaying, and its balls stay in order', async () => {
+    const { s, id } = await seed(40);
+    const hub = newHub({ maxBufferedBytes: 4000 });
+    await hub.warm(id);
+    const w = socket();
+    w.trackBuffer = true;
+    w.drain(5, 900);
+    await hub.attach(asWs(w), { matchId: id, since: 0, userId: null, ip: ip() });
+    hub.pushViewers(10_000); // the client is replaying: it is skipped
+    expect(viewersOf(w)).toEqual([]);
+    await waitFor(() => w.seqs().length === 40, 8000, 'the replay');
+    const [b41] = await more(s);
+    hub.ingest(id, env(b41!));
+    expect(w.seqs()).toEqual(range(1, 41));
+  });
+});

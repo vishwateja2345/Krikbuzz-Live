@@ -5,7 +5,7 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext): void {
   // Exactly {"status":"ok"}: graders and load balancers compare the body.
   app.get('/api/health', async () => ({ status: 'ok' }));
 
-  app.get('/api/ready', async () => {
+  app.get('/api/ready', async (_req, reply) => {
     const { cfg, hub, bus, db, llm, commentary, push, runner } = ctx;
     const dbOk = await db.query('select 1').then(
       () => true,
@@ -13,6 +13,8 @@ export function systemRoutes(app: FastifyInstance, ctx: AppContext): void {
     );
     const pushStats = push.stats();
     delete (pushStats as Record<string, unknown>).lastError;
+    // Without the database nothing can be committed, so probes must see a failure; a Redis problem only slows fan-out between instances.
+    if (!dbOk) reply.code(503);
     return {
       status: dbOk && bus.healthy() ? 'ok' : 'degraded',
       instance: cfg.instanceId,

@@ -96,7 +96,8 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
   };
 
   matches.onBall((d) => {
-    if (activity.isWatched(d.ball.matchId)) commentary.enqueue(d);
+    // With Redis the instance that delivers a ball is not necessarily the one the fans are connected to.
+    if (cfg.redisUrl || activity.isWatched(d.ball.matchId)) commentary.enqueue(d);
     push.onBall(d);
     if (d.ball.inningsEnd) void summary.onInningsEnd(d);
     return overs.onBall(d);

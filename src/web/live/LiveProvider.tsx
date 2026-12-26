@@ -24,7 +24,8 @@ import {
 import { LiveSocket, attachBrowserSignals, livePath } from './socket';
 
 const FETCH_TIMEOUT_MS = 8000;
-const VIEWERS_POLL_MS = 15_000;
+/** Viewer counts arrive over the socket; this slow poll covers servers that do not push them and the time the socket is down. */
+const VIEWERS_POLL_MS = 60_000;
 const PERSIST_DELAY_MS = 2000;
 /** Frames that arrive in the same burst (a replay) share one React update. */
 const PUBLISH_DELAY_MS = 16;
@@ -40,7 +41,7 @@ export function matchIdFromLocation(search: string = location.search): string {
 }
 
 function describeError(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) return err.status >= 500 ? 'The server had a problem. Please try again in a moment.' : err.status === 429 ? 'Too many requests. Please wait a moment.' : err.message;
   if (err instanceof Error && err.name === 'AbortError') return 'The server took too long to respond.';
   return 'Something went wrong while loading the match.';
 }
@@ -206,6 +207,9 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
             metaGame = frame.game;
             void refreshMatch();
           }
+          break;
+        case 'viewers':
+          if (frame.matchId === matchId && Number.isFinite(frame.viewers) && frame.viewers >= 0) setViewers(Math.floor(frame.viewers));
           break;
         case 'resync':
           void refresh();
