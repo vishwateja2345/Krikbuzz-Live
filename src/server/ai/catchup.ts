@@ -157,7 +157,15 @@ export function buildCatchUpTemplate(span: Span): CatchUpTemplate {
   };
 }
 
-const CATCHUP_SYSTEM = `${SUMMARY_SYSTEM}\nThe facts cover only the last few overs of the innings, not the whole innings. Say "highlights" for the three points.`;
+/** Scoring events a rewrite likes to add ("struck two boundaries" for 4 off 2 balls). The number check cannot catch them. */
+const EVENT_WORDS = /\b(?:boundar(?:y|ies)|fours|six(?:es|ers?)|maximums?|singles?|doubles?|dots?|maidens?|ducks?|wides?|no[- ]?balls?|byes?|extras|hat[- ]?tricks?|partnerships?|stands?|collaps\w*|appeals?|dropped|catch(?:es)?|powerplay|death overs)\b/gi;
+
+function addsEvent(tpl: CatchUpTemplate, reply: SummaryReply): boolean {
+  const known = [tpl.headline, ...tpl.points].join(' ').toLowerCase();
+  return [reply.headline, ...reply.highlights].some((t) => (t.match(EVENT_WORDS) ?? []).some((w) => !known.includes(w.toLowerCase())));
+}
+
+const CATCHUP_SYSTEM = `${SUMMARY_SYSTEM}\nThe facts cover only the last few overs of the innings, not the whole innings. Say "highlights" for the three points. Do not mention boundaries, sixes, dots, partnerships or any other event the facts do not state.`;
 
 const notReady = (game: number, innings: number, lastSeq: number): CatchUpDTO => ({
   game,
@@ -276,7 +284,8 @@ export class CatchUpService {
         },
         parseSummaryReply,
       );
-      const verdict = validateSummary(tpl.facts, value);
+      const checked = validateSummary(tpl.facts, value);
+      const verdict = checked.ok && addsEvent(tpl, value) ? { ok: false as const, reason: 'event_not_in_facts' } : checked;
       if (!verdict.ok) {
         const code = reasonCode(verdict.reason);
         this.rejected[code] = (this.rejected[code] ?? 0) + 1;

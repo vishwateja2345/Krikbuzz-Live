@@ -1,7 +1,10 @@
 import type { AiProviderConfig } from '../config';
 import type { Logger } from '../logger';
 
-export type LlmTask = 'moderation' | 'ask' | 'commentary' | 'summary';
+export type LlmTask = 'moderation' | 'ask' | 'commentary' | 'summary' | 'polish';
+
+/** Nice-to-have work: it only runs on what moderation, Q&A and summaries leave of a provider's allowance. */
+const SPARE_TASKS: ReadonlySet<LlmTask> = new Set<LlmTask>(['commentary', 'polish']);
 
 export interface LlmRequest {
   task: LlmTask;
@@ -58,6 +61,18 @@ interface ProviderState {
   /** Key rejections since the last success. */
   authRejections: number;
   adaptations: string[];
+  /** Models over their daily limit, until when. Daily limits are per model, so the next candidate may still answer. */
+  paused: Map<string, number>;
+  /** Request allowance per model as last reported by the provider's x-ratelimit-*-requests headers. */
+  quota: Map<string, RequestQuota>;
+}
+
+interface RequestQuota {
+  limit: number;
+  remaining: number;
+  /** Until the allowance is full again. */
+  resetMs: number;
+  at: number;
 }
 
 export interface ProviderStats {
@@ -82,6 +97,8 @@ const INTERACTIVE_RESERVE = 0.4;
 /** Immediate retries on one provider beyond the model list: each one changes the request for good, so they cannot loop. */
 const MAX_ADAPTATIONS = 8;
 const TOKEN_BOOSTS = [0, 1024, 2048, 4096];
+/** Share of a provider-reported request allowance that commentary leaves for Ask, moderation, catch-ups and summaries. */
+const COMMENTARY_QUOTA_RESERVE = 0.4;
 const DAILY_PAUSE_MS = 10 * 60_000;
 const MAX_BODY_CHARS = 8000;
 
@@ -96,6 +113,8 @@ const MODEL_ACCESS = /paid plan|not agreed|model agreement|not allowed to access
 /** Gemini answers a missing or wrong key with HTTP 400 INVALID_ARGUMENT instead of 401. */
 const API_KEY = /\bapi[ _-]?key\b|authorization header|\bbearer\b|unauthenticated|invalid credentials?/i;
 const DAILY = /per[ _-]?day|daily|\bRPD\b/i;
+/** Groq "Rate limit reached for model `x`", Gemini "...PerProjectPerModel". Others (Cloudflare, OpenRouter) count the whole account. */
+const PER_MODEL = /\bfor model\b|per[ _-]?model/i;
 /** Gemini quota text for a model with no free quota: "limit: 0" / quotaValue "0". */
 const NO_QUOTA = /\blimit:\s*0\b|"quotaValue"\s*:\s*"0"/i;
 
@@ -268,6 +287,8 @@ export class LlmRouter {
         tokenBoost: 0,
         authRejections: 0,
         adaptations: [],
+        paused: new Map<string, number>(),
+        quota: new Map<string, RequestQuota>(),
       };
     });
   }
@@ -283,13 +304,35 @@ export class LlmRouter {
     s.refilledAt = now;
   }
 
+  /** The first candidate that is not over its daily limit. Commentary also leaves part of a reported allowance to the fans' own requests. */
+  private pickModel(s: ProviderState, task: LlmTask): string | undefined {
+    const now = this.now();
+    return s.cfg.models.slice(s.modelIdx).find((m) => {
+      if (now < (s.paused.get(m) ?? 0)) return false;
+      const q = s.quota.get(m);
+      if (!SPARE_TASKS.has(task) || !q) return true;
+      // The allowance refills steadily, so an old reading must not block commentary for good.
+      const refilled = q.resetMs > 0 ? Math.min(1, Math.max(0, now - q.at) / q.resetMs) : 1;
+      return q.remaining + (q.limit - q.remaining) * refilled > q.limit * COMMENTARY_QUOTA_RESERVE;
+    });
+  }
+
+  private noteQuota(s: ProviderState, model: string, headers: Headers | undefined): void {
+    const read = (name: string): number => Number(headers?.get(`x-ratelimit-${name}-requests`) ?? Number.NaN);
+    const limit = read('limit');
+    const remaining = read('remaining');
+    const resetMs = parseDurationMs(headers?.get('x-ratelimit-reset-requests') ?? '');
+    if (limit > 0 && remaining >= 0 && resetMs !== undefined) s.quota.set(model, { limit, remaining, resetMs, at: this.now() });
+  }
+
   private usable(s: ProviderState, task: LlmTask, userText: boolean | undefined, consume: boolean, lowRisk = false): boolean {
     if (userText && !s.cfg.allowUserText) return false;
     if (this.now() < s.openUntil) return false;
     if (s.inflight >= s.cfg.maxConcurrent) return false;
+    if (this.pickModel(s, task) === undefined) return false;
     this.refill(s);
     // Background commentary must leave part of the per-minute budget free for moderation, Q&A and summaries.
-    const reserve = task === 'commentary' ? s.cfg.rpm * INTERACTIVE_RESERVE
+    const reserve = SPARE_TASKS.has(task) ? s.cfg.rpm * INTERACTIVE_RESERVE
       : (task !== 'moderation' || lowRisk) && s.cfg.allowUserText && s.cfg.rpm >= 5 ? Math.ceil(s.cfg.rpm / 10) : 0;
     if (s.tokens < 1 || s.tokens - 1 < reserve) return false;
     if (consume) s.tokens -= 1;
@@ -306,7 +349,7 @@ export class LlmRouter {
       this.refill(s);
       return {
         id: s.cfg.id,
-        model: s.cfg.models[s.modelIdx] ?? '',
+        model: this.pickModel(s, 'ask') ?? s.cfg.models[s.modelIdx] ?? '',
         available: this.now() >= s.openUntil,
         tokens: Math.floor(s.tokens),
         inflight: s.inflight,
@@ -389,7 +432,7 @@ export class LlmRouter {
     accept?: (text: string) => T | undefined,
   ): Promise<{ res: LlmResult; value: T | undefined }> {
     const cfg = s.cfg;
-    const model = cfg.models[s.modelIdx] ?? cfg.models[0]!;
+    const model = this.pickModel(s, req.task) ?? cfg.models[s.modelIdx] ?? cfg.models[0]!;
     const body = this.buildBody(s, req, model, attempt);
     const started = this.now();
     s.inflight++;
@@ -400,9 +443,10 @@ export class LlmRouter {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
+      this.noteQuota(s, model, res.headers);
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        throw this.httpError(s, res, text, req, attempt);
+        throw this.httpError(s, res, text, req, attempt, model);
       }
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }>;
@@ -452,7 +496,13 @@ export class LlmRouter {
     this.open(s, brief ? 60_000 : 10 * 60_000);
   }
 
-  private skipModel(s: ProviderState, err: Flagged, why: string): void {
+  private skipModel(s: ProviderState, err: Flagged, why: string, model: string): void {
+    // Standing in for a paused model: drop only the stand-in, the preferred model comes back later.
+    if (model !== s.cfg.models[s.modelIdx]) {
+      s.paused.set(model, Number.POSITIVE_INFINITY);
+      err.retry = this.pickModel(s, 'ask') !== undefined;
+      return;
+    }
     if (s.modelIdx + 1 < s.cfg.models.length) {
       s.modelIdx++;
       err.retry = true;
@@ -474,7 +524,7 @@ export class LlmRouter {
     return err;
   }
 
-  private httpError(s: ProviderState, res: Response, text: string, req: LlmRequest, attempt: Attempt): Error {
+  private httpError(s: ProviderState, res: Response, text: string, req: LlmRequest, attempt: Attempt, model: string): Error {
     const message = errorMessage(text);
     // `said` is what the provider told us; `body` also holds the rest of its reply (Gemini keeps the retry delay and quota id in error.details).
     const said = (message ?? collapse(text)).slice(0, MAX_BODY_CHARS);
@@ -484,20 +534,29 @@ export class LlmRouter {
     const status = res.status;
     if (status === 429 || status === 402) {
       s.rateLimited++;
-      if (status === 429 && NO_QUOTA.test(body)) this.skipModel(s, err, 'no quota for this model');
+      if (status === 429 && NO_QUOTA.test(body)) this.skipModel(s, err, 'no quota for this model', model);
       else {
         const wait = Math.max(retryDelayMs(res, body, this.now()) ?? 30_000, 1000);
-        this.open(s, DAILY.test(body) ? Math.max(wait, DAILY_PAUSE_MS) : wait);
+        if (!DAILY.test(body)) this.open(s, wait);
+        else if (!PER_MODEL.test(body)) this.open(s, Math.max(wait, DAILY_PAUSE_MS));
+        else {
+          s.paused.set(model, this.now() + DAILY_PAUSE_MS);
+          const next = this.pickModel(s, req.task);
+          if (next !== undefined) {
+            err.retry = true;
+            this.log.warn({ provider: s.cfg.id, model, next }, 'daily limit reached, using the next model');
+          } else if (!SPARE_TASKS.has(req.task) || this.pickModel(s, 'ask') === undefined) this.open(s, Math.max(wait, DAILY_PAUSE_MS));
+        }
       }
     } else if (status === 401) {
       this.reject(s, status, /UNAUTHENTICATED/.test(body));
     } else if (status === 403) {
-      if (MODEL_ACCESS.test(said)) this.skipModel(s, err, 'no access to this model');
+      if (MODEL_ACCESS.test(said)) this.skipModel(s, err, 'no access to this model', model);
       else this.reject(s, status);
     } else if (status === 404 || status === 410) {
-      this.skipModel(s, err, status === 410 ? 'model retired' : 'model not found');
+      this.skipModel(s, err, status === 410 ? 'model retired' : 'model not found', model);
     } else if (status === 400 || status === 422) {
-      this.clientError(s, err, said, req, attempt);
+      this.clientError(s, err, said, req, attempt, model);
     } else if (status >= 500) {
       s.failures++;
       if (s.failures >= 3) this.open(s, 20_000 * s.failures);
@@ -506,7 +565,7 @@ export class LlmRouter {
   }
 
   /** Works out which part of the request a 400/422 rejected, changes it (for good, or for this request only) and flags the error for an immediate retry. */
-  private clientError(s: ProviderState, err: Flagged, said: string, req: LlmRequest, attempt: Attempt): void {
+  private clientError(s: ProviderState, err: Flagged, said: string, req: LlmRequest, attempt: Attempt, model: string): void {
     if (!s.foldSystem && rejectsSystemRole(said)) {
       s.foldSystem = true;
       err.retry = true;
@@ -525,7 +584,7 @@ export class LlmRouter {
     } else if (API_KEY.test(said)) {
       this.reject(s, 400, true);
     } else if (MODEL_GONE.test(said)) {
-      this.skipModel(s, err, 'model rejected');
+      this.skipModel(s, err, 'model rejected', model);
     }
   }
 

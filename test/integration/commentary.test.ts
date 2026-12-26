@@ -187,3 +187,51 @@ describe('a slow or failing model never slows the feed (demo match, a ball every
     for (const b of page.balls) expect(b.commentary).toEqual(expect.any(String));
   });
 });
+
+describe('model commentary is spent on an audience (a manual match, batches of three)', () => {
+  let fake: FakeLlm;
+  let srv: TestServer;
+
+  beforeAll(async () => {
+    fake = await startFakeLlm();
+    srv = await startTestServer({ simEnabled: false, aiProviders: { url: fake.url }, env: { AI_COMMENTARY_BATCH: '3' } });
+  });
+
+  afterAll(async () => {
+    await srv?.stop();
+    await fake?.close();
+  });
+
+  it('makes no model call while nobody looks, then upgrades the recent balls once someone opens the match', async () => {
+    const id = await createManualMatch(srv, 2);
+    fake.reset();
+    const delivered = await simulateBalls(srv, id, { balls: 6, event: 'single' });
+    expect(delivered.map((b) => b.commentarySource)).toEqual(Array(6).fill('template'));
+    await new Promise((r) => setTimeout(r, 800));
+    expect(fake.calls.length, 'the model was used with nobody watching').toBe(0);
+
+    // Opening the match is the signal: the balls already played get their model line.
+    await srv.getJson(`/api/matches/${id}/snapshot`);
+    const upgraded = await pollUntil(
+      async () => {
+        const { balls } = await fetchBalls(srv, 0, id);
+        return balls.length === 6 && balls.every((b) => b.commentarySource === 'llm') ? balls : false;
+      },
+      { timeoutMs: 10_000, what: 'the six balls to get their model line' },
+    );
+    expect(upgraded).toHaveLength(6);
+    expect(fake.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps upgrading new balls while a client stays connected', async () => {
+    const id = await createManualMatch(srv, 2);
+    const sock = await WsClient.connect(srv.wsBase, { matchId: id });
+    try {
+      const delivered = await simulateBalls(srv, id, { balls: 3, event: 'four' });
+      const frames = await Promise.all(delivered.map((b) => sock.waitForFrame('commentary', (d) => d.seq === b.seq, 10_000)));
+      for (const f of frames) expect(f.data).toMatchObject({ type: 'commentary', matchId: id, source: 'llm' });
+    } finally {
+      sock.terminate();
+    }
+  });
+});

@@ -132,13 +132,21 @@ export class CommentaryService implements CommentaryEngine {
   /** Called right after a ball commits. O(1), synchronous, never throws, never calls the LLM. */
   enqueue(d: DeliveredBall): void {
     try {
+      if (!d?.ball || !d.meta) return;
+      this.enqueueBall(d.ball, d.meta, d.before?.oversPerInnings);
+    } catch (err) {
+      this.noteError(err, 'enqueue');
+    }
+  }
+
+  /** Same as enqueue() for a ball read back from storage (fans arriving after an idle spell). */
+  enqueueBall(ball: Ball, meta: CommentaryContext, oversPerInnings: number = this.cfg.sim.oversPerInnings): void {
+    try {
       if (this.stopped || !this.enabled) return;
-      const ball = d.ball;
       if (ball.commentarySource === 'llm') return;
       const key = keyOf(ball.matchId, ball.seq);
       if (this.keys.has(key)) return;
-      const oversPerInnings = d.before?.oversPerInnings ?? this.cfg.sim.oversPerInnings;
-      this.queue.push({ matchId: ball.matchId, seq: ball.seq, ball, ctx: { ...d.meta, oversPerInnings }, at: this.opts.now(), attempts: 0 });
+      this.queue.push({ matchId: ball.matchId, seq: ball.seq, ball, ctx: { ...meta, oversPerInnings }, at: this.opts.now(), attempts: 0 });
       this.keys.add(key);
       while (this.queue.length > this.opts.maxQueue) this.drop(this.queue.shift()!);
       this.wake();

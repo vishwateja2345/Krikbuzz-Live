@@ -56,7 +56,7 @@ export const DEFS = {
   squad: 'players|player|squad|squads|xi|eleven|lineup|line up|team sheet|team list|playing 11|khiladi|khilaadi|khiladiyon|roster',
   yetToBat:
     'yet to bat|still to bat|havent batted|hasnt batted|not batted|not yet batted|didnt bat|baaki batsman|baaki batters|batting baaki|to come|yet to come',
-  concede: 'concede|conceded|conceding|gave|given|giving|leaked|diye|khaye|khaya|against',
+  concede: 'concede|conceded|conceding|gave|given|giving|leaked|leaking|leaks|leak|diye|khaye|khaya|against',
   taken: 'taken|took|take|takes|claimed|bagged|picked|liye|liya|lia',
   lastWicket: 'last wicket|latest wicket|recent wicket|previous wicket|pichla wicket|pichle wicket|aakhri wicket|final wicket',
   fifty: 'fifty|fifties|half century|halfcentury',

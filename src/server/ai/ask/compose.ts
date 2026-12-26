@@ -133,6 +133,13 @@ function topBowlerText(f: Extract<Facts, { kind: 'top_bowler' }>): string {
 
 function rateLeadersText(f: Extract<Facts, { kind: 'rate_leaders' }>): string {
   const sc = scopeText(f.scope);
+  if (f.metric === 'runs_conceded') {
+    const names = f.leaders.map((e) => `${e.name}${f.scope.teamName ? '' : ` (${e.teamName})`}`);
+    const top = f.leaders[0];
+    if (!top) return `No one has bowled yet${sc}.`;
+    const who = f.others > 0 ? `${names.join(', ')} and ${plural(f.others, 'other')}` : list(names);
+    return `${who} ${names.length > 1 ? 'have' : 'has'} conceded the ${f.best ? 'fewest' : 'most'} runs${sc}: ${f.value}${names.length > 1 ? ' each' : ` in ${top.volume} overs`}.`;
+  }
   const economy = f.metric === 'economy';
   const qualifier = economy ? `at least ${f.minimum} overs bowled` : `at least ${f.minimum} balls faced`;
   const first = f.leaders[0];

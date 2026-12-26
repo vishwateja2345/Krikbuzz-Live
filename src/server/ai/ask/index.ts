@@ -116,7 +116,7 @@ export class AskService implements AskEngine {
       } else {
         let phrasedBy: AskResponse['phrasedBy'] = 'template';
         const remaining = budgetMs - (this.now() - started);
-        if (cfg.ai.askPolish && !PLAIN.has(facts.kind) && /\d/.test(answer) && answer.length <= 320 && remaining >= 800 && llm.enabled && llm.canServe('ask')) {
+        if (cfg.ai.askPolish && !PLAIN.has(facts.kind) && /\d/.test(answer) && answer.length <= 320 && remaining >= 800 && llm.enabled && llm.canServe('polish')) {
           const candidate = await polishCandidate({ llm, template: answer, timeoutMs: Math.min(budgetMs, remaining), log });
           if (candidate) {
             const verdict = verifyPolish(candidate, answer, facts);

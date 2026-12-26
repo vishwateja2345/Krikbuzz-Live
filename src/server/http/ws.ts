@@ -63,6 +63,7 @@ export function attachWebSocket(server: Server, ctx: AppContext): WebSocketServe
       // Recheck after async lookups so concurrent upgrades cannot all claim the last slot.
       if (hub.connectionsFrom(ip) >= cfg.ws.maxPerIp) return reject(socket, 429, 'too_many_connections', 'Too many connections from this address');
       wss.handleUpgrade(req, socket, head, (ws) => {
+        ctx.touch(matchId);
         void hub.attach(ws, { matchId, since, userId, ip });
       });
     })().catch((err: Error) => {

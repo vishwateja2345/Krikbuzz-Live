@@ -18,7 +18,7 @@ export async function polishCandidate(args: { llm: LlmRouter; template: string; 
     const { value } = await withTimeout(
       llm.completeJson<string>(
         {
-          task: 'ask',
+          task: 'polish',
           system: SYSTEM,
           user: `Answer to rephrase:\n${template}`,
           json: { name: 'ask_polish', schema: SCHEMA },

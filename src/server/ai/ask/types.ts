@@ -44,7 +44,7 @@ export interface PlanParams {
   focus?: 'result' | 'target' | 'need' | 'left';
   threshold?: number;
   /** top_bowler / top_scorer ranked by a rate instead of wickets or runs. */
-  rankBy?: 'economy' | 'strike_rate';
+  rankBy?: 'economy' | 'strike_rate' | 'runs_conceded';
   group?: 'yet_to_bat';
 }
 
@@ -227,10 +227,10 @@ export type Facts =
   | { kind: 'top_bowler'; scope: Scope; leaders: BowlerEntry[]; tie: boolean; others: number; n: number; maxWickets: number }
   | {
       kind: 'rate_leaders';
-      metric: 'economy' | 'strike_rate';
+      metric: 'economy' | 'strike_rate' | 'runs_conceded';
       best: boolean;
       scope: Scope;
-      /** Overs bowled or balls faced needed to be ranked, so one lucky ball does not top the list. */
+      /** Overs bowled or balls faced needed to be ranked, so one lucky ball does not top the list (0: everyone who bowled). */
       minimum: number;
       value: number;
       leaders: Array<{ name: string; teamName: string; value: number; runs: number; volume: string }>;

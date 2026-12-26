@@ -17,6 +17,8 @@ import { OverProcessor } from './services/overs';
 import { hashPassword } from './services/passwords';
 import { PredictionService } from './services/predictions';
 import { PushService } from './services/push';
+import { Activity } from './services/activity';
+import { metaFromStored } from './ai/storedMeta';
 import { createLimiter, type Limiter } from './services/rateLimit';
 import { getOrCreateSetting, randomSecret } from './services/settings';
 import { TokenService } from './services/tokens';
@@ -45,6 +47,8 @@ export interface AppContext {
   catchup: CatchUpService;
   push: PushService;
   runner: SimRunner;
+  /** Records that someone looked at the match; wakes LLM commentary after an idle spell. */
+  touch(matchId: string): void;
   startedAt: number;
   /** Starts background work (hub timers, commentary worker, simulator, janitor). */
   startBackground(): Promise<void>;
@@ -82,8 +86,17 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
   await push.init();
   const runner = new SimRunner(cfg, matches, log);
 
+  // Free LLM tiers are small: per-ball commentary is only worth spending them on while somebody is watching.
+  const activity = new Activity((id) => hub.viewers(id));
+  const wakeCommentary = async (matchId: string): Promise<void> => {
+    const { balls } = await hub.currentGameBalls(matchId);
+    for (const b of balls.filter((x) => x.commentarySource !== 'llm').slice(-12)) {
+      commentary.enqueueBall(b, metaFromStored(b, balls.filter((x) => x.innings === b.innings)));
+    }
+  };
+
   matches.onBall((d) => {
-    commentary.enqueue(d);
+    if (activity.isWatched(d.ball.matchId)) commentary.enqueue(d);
     push.onBall(d);
     if (d.ball.inningsEnd) void summary.onInningsEnd(d);
     return overs.onBall(d);
@@ -120,6 +133,9 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
     push,
     runner,
     startedAt,
+    touch(matchId) {
+      if (activity.touch(matchId)) wakeCommentary(matchId).catch((err: Error) => log.warn({ err: err.message }, 'could not wake commentary'));
+    },
     async startBackground() {
       hub.start();
       commentary.start();

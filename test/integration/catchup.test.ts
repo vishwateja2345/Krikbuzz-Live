@@ -13,13 +13,13 @@ describe('catch me up route', () => {
     expect((await srv.getJson('/api/matches/nope/catchup')).status).toBe(404);
 
     const id = await createManualMatch(srv, 5);
-    await simulateBalls(srv, id, { balls: 3 });
+    await simulateBalls(srv, id, { balls: 3, event: 'dot' });
     const early = await srv.getJson(`/api/matches/${id}/catchup`);
     expect(early.status).toBe(200);
     expect(early.headers.get('cache-control')).toBe('no-store');
     expect(early.json).toMatchObject({ points: [], fromOver: 0, toOver: 0, source: 'template' });
 
-    await simulateBalls(srv, id, { balls: 15 });
+    await simulateBalls(srv, id, { balls: 15, event: 'single' });
     const res = await srv.getJson(`/api/matches/${id}/catchup`);
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ game: 1, innings: 1, fromOver: 1, toOver: 3, source: 'template' });

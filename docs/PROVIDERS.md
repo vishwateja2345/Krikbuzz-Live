@@ -27,7 +27,7 @@ Everything below was checked against the live docs and unauthenticated probes on
 
 1. Key: https://console.groq.com/keys. `.env`: `GROQ_API_KEY=gsk_...`
 2. Free tier: `openai/gpt-oss-20b`, `openai/gpt-oss-120b` (and `qwen/qwen3.8-27b`): **10 RPM, 100 RPD, 8K TPM, 200K TPD** [console.groq.com/docs/rate-limits]. `llama-3.1-8b-instant` and `llama-3.3-70b-versatile` are no longer in that table [docs/models]. Our `GROQ_RPM=9`.
-3. Default models: `openai/gpt-oss-20b,openai/gpt-oss-120b`. Probe: `POST https://api.groq.com/openai/v1/chat/completions` answers 401 `{"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}`; `/models` also needs a key.
+3. Default models: `openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b`. Each has its own daily allowance: when one is spent the router moves to the next, and commentary stops at 40% left so Ask, moderation, catch-ups and summaries keep working. Probe: `POST https://api.groq.com/openai/v1/chat/completions` answers 401 `{"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}`; `/models` also needs a key.
 4. Quirks:
    - JSON: `json_object` by default; `json_schema` also works on these models (`GROQ_JSON_MODE=json_schema`; strict mode needs every field required and `additionalProperties:false`) [docs/structured-outputs]. `json_validate_failed` (one bad generation) is retried once without JSON mode.
    - `reasoning_effort` is low|medium|high on gpt-oss and qwen3.8 (we send `low`) [docs/reasoning]. `max_completion_tokens` replaces the deprecated `max_tokens`, defaults to 1024 and includes reasoning tokens: we send it with `GROQ_TOKEN_HEADROOM=512`.
@@ -80,3 +80,7 @@ Each fix is remembered and listed as `adaptations` in the router stats (`/api/re
 ## Knobs (per provider prefix `GEMINI_`, `GROQ_`, `CLOUDFLARE_`, `OPENROUTER_`, `OPENAI_COMPAT_`)
 
 `_MODEL` (comma list, in order), `_RPM`, `_CONCURRENCY`, `_JSON_MODE` (`json_schema|json_object|none`), `_EXTRA_BODY` (JSON merged into every request), `_ALLOW_USER_TEXT`, `_TOKEN_HEADROOM`, and `_BASE_URL` (all but Cloudflare, whose URL comes from the account id). Moderation waits `AI_MODERATION_TIMEOUT_MS` (3000) and falls back to the rules.
+
+## No key yet: test through GitHub Copilot
+
+`scripts/copilot-gateway.mjs` serves an OpenAI-compatible endpoint on 127.0.0.1 answered by your signed-in Copilot CLI. Local testing only: replies take about 6 s and spend Copilot credits (capped by `MAX_REQUESTS`, default 40). The commands are at the top of the file.

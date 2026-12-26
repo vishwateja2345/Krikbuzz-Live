@@ -120,6 +120,18 @@ describe('CatchUpService', () => {
     expect(fake.requests).toHaveLength(1);
   });
 
+  it('keeps the template when the LLM adds a scoring event that the facts do not state', async () => {
+    const id = `cu-e${++counter}`;
+    await seedGame(db, id, 1, { maxBalls: 45 });
+    fake.setReply((req) => {
+      const facts = JSON.parse(req.user.slice(req.user.indexOf('{'))) as { headline: string; highlights: string[] };
+      return JSON.stringify({ headline: facts.headline, highlights: [`${facts.highlights[0]}, with boundaries flowing`, ...facts.highlights.slice(1)] });
+    });
+    const svc = service(makeRouter(fake.url));
+    expect((await svc.get(id)).source).toBe('template');
+    expect(svc.stats().rejected).toEqual({ event_not_in_facts: 1 });
+  });
+
   it('keeps the template when the LLM is too slow', async () => {
     const id = `cu-s${++counter}`;
     await seedGame(db, id, 1, { maxBalls: 45 });

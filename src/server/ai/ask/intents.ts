@@ -63,6 +63,13 @@ function overSelector(text: string, oversPerInnings: number): { over: number | '
 
 /** "Best economy", "most expensive bowler", "best strike rate". Null when another rule should decide. */
 function rateLeaderPlan(text: string, has: (c: Concept) => boolean, scope: Pick<PlanParams, 'team' | 'innings'>): ParseOutcome | null {
+  // Without this, "conceded the most runs" would read as "most runs" and name a batter.
+  if (has('runs') && /\b(?:conced\w*|gave|given|giving|leak\w*)\b/.test(text) && !/\bteams?\b/.test(text)) {
+    const leaking = /\bleak\w*\b/.test(text);
+    if (!has('most') && !has('least') && !leaking) return null;
+    if (has('over') || has('powerplay') || has('ball') || has('extras') || has('boundary')) return null;
+    return plan('top_bowler', { rankBy: 'runs_conceded', mode: has('least') ? 'least' : 'most', ...scope });
+  }
   const expensive = /\b(?:most\s+expensive|costliest)\s+bowlers?\b/.test(text);
   const economy = has('economy') || expensive;
   if (economy === has('strikeRate')) return null;

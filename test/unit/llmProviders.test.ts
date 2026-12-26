@@ -177,7 +177,7 @@ describe('request sent to each provider (golden)', () => {
 
   it('uses the documented default model lists and falls back to them when the variable holds only separators', () => {
     expect(provider('gemini').models).toEqual(['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-helium']);
-    expect(provider('groq').models).toEqual(['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+    expect(provider('groq').models).toEqual(['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b']);
     expect(provider('cloudflare').models).toEqual(['@cf/google/gemma-4-26b-a4b-it', '@cf/openai/gpt-oss-20b', '@cf/meta/llama-3.3-70b-instruct-fp8-fast']);
     expect(provider('openrouter').models).toEqual(['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'openrouter/free']);
     expect(provider('gemini', { GEMINI_MODEL: ' , ' }).models).toEqual(provider('gemini').models);
@@ -266,7 +266,9 @@ describe('Gemini', () => {
     const srv = server(() => fail(429, body, headers));
     const r = router([provider('gemini')], srv);
     await unavailable(r.complete(ask));
-    expect(r.stats()[0]).toMatchObject({ available: false, openForMs: expectedMs, rateLimited: 1 });
+    // A per-model daily quota is worth one try on each other model; a short limit is not.
+    const tries = /PerModel/.test(JSON.stringify(body)) && expectedMs === 600_000 ? provider('gemini').models.length : 1;
+    expect(r.stats()[0]).toMatchObject({ available: false, openForMs: expectedMs, rateLimited: tries });
     clock.t += expectedMs + 1;
     expect(r.canServe('ask')).toBe(true);
   });

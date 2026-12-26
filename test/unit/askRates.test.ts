@@ -68,4 +68,19 @@ describe('Ask: economy and strike rate leaders', () => {
   it('still refuses rankings the data tool cannot scope', () => {
     for (const q of ['best economy in the powerplay', 'second best economy', 'best economy in the last over', 'best bowling strike rate']) expect(parse(q).kind, q).toBe('refuse');
   });
+
+  it.each([
+    ['which bowler conceded the most runs', Math.max],
+    ['who gave away the most runs', Math.max],
+    ['which bowler is leaking runs like a tap tonight', Math.max],
+    ['which bowler has given the least runs', Math.min],
+  ] as const)('names a bowler, not a batter: %s', (q, pick) => {
+    const conceded = new Map<string, number>();
+    for (const b of balls) conceded.set(b.bowler, (conceded.get(b.bowler) ?? 0) + b.runs + (b.extraType === 'wide' || b.extraType === 'noball' ? b.extras : 0));
+    const { facts, answer } = ask(q);
+    if (facts.kind !== 'rate_leaders') throw new Error(facts.kind);
+    expect(facts.value).toBe(pick(...conceded.values()));
+    for (const l of facts.leaders) expect(conceded.get(l.name)).toBe(facts.value);
+    expect(answer).toContain(String(facts.value));
+  });
 });

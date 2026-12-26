@@ -157,9 +157,15 @@ describe('question parser: speed', () => {
       `${'1st 2nd '.repeat(37)}`,
     ];
     for (const q of nasty) {
-      const t0 = performance.now();
-      const o = parse(q);
-      expect(performance.now() - t0, q.slice(0, 30)).toBeLessThan(50);
+      // Best of three: a busy machine stalls one run, a super-linear parser is slow on every run.
+      let best = Number.POSITIVE_INFINITY;
+      let o = parse(q);
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        o = parse(q);
+        best = Math.min(best, performance.now() - t0);
+      }
+      expect(best, q.slice(0, 30)).toBeLessThan(50);
       expect(['plan', 'refuse', 'unknown']).toContain(o.kind);
     }
   });

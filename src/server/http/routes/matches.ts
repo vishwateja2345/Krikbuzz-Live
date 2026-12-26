@@ -31,6 +31,7 @@ export function matchRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/matches/:id', async (req, reply) => {
     const row = await matches.getRow(matchIdOf(req));
     if (!row) throw notFound(`Match ${(req.params as { id: string }).id} not found`, 'match_not_found');
+    ctx.touch(row.id);
     return noStore(reply).send({ match: matches.toSummary(row), serverTime: Date.now() });
   });
 
@@ -38,6 +39,7 @@ export function matchRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/matches/:id/snapshot', async (req, reply) => {
     const id = matchIdOf(req);
     await requireMatch(ctx, id);
+    ctx.touch(id);
     const { balls, lastSeq, version } = await hub.currentGameBalls(id);
     let core = hub.cachedSnapshot(id, version);
     if (!core) {
@@ -59,6 +61,7 @@ export function matchRoutes(app: FastifyInstance, ctx: AppContext): void {
     const id = matchIdOf(req);
     const q = parse(ballsQuery, req.query);
     await requireMatch(ctx, id);
+    ctx.touch(id);
     const rt = await hub.warm(id);
     const rows: Ball[] = await hub.ballsSince(rt, q.since, q.limit + 1);
     const hasMore = rows.length > q.limit;
