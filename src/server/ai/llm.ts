@@ -63,6 +63,8 @@ interface ProviderState {
   adaptations: string[];
   /** Models over their daily limit, until when. Daily limits are per model, so the next candidate may still answer. */
   paused: Map<string, number>;
+  /** Models whose per-minute token limit is below one commentary batch: used for short requests only. */
+  tooSmall: Set<string>;
   /** Request allowance per model as last reported by the provider's x-ratelimit-*-requests headers. */
   quota: Map<string, RequestQuota>;
 }
@@ -113,6 +115,9 @@ const MODEL_ACCESS = /paid plan|not agreed|model agreement|not allowed to access
 /** Gemini answers a missing or wrong key with HTTP 400 INVALID_ARGUMENT instead of 401. */
 const API_KEY = /\bapi[ _-]?key\b|authorization header|\bbearer\b|unauthenticated|invalid credentials?/i;
 const DAILY = /per[ _-]?day|daily|\bRPD\b/i;
+/** Groq "Request too large for model `x` ... Limit 1000, Requested 2048". */
+const GROQ_MODEL_LIMIT = /rate limit reached for model/i;
+const TOO_LARGE = /request too large/i;
 /** Groq "Rate limit reached for model `x`", Gemini "...PerProjectPerModel". Others (Cloudflare, OpenRouter) count the whole account. */
 const PER_MODEL = /\bfor model\b|per[ _-]?model/i;
 /** Gemini quota text for a model with no free quota: "limit: 0" / quotaValue "0". */
@@ -288,6 +293,7 @@ export class LlmRouter {
         authRejections: 0,
         adaptations: [],
         paused: new Map<string, number>(),
+        tooSmall: new Set<string>(),
         quota: new Map<string, RequestQuota>(),
       };
     });
@@ -309,6 +315,7 @@ export class LlmRouter {
     const now = this.now();
     return s.cfg.models.slice(s.modelIdx).find((m) => {
       if (now < (s.paused.get(m) ?? 0)) return false;
+      if (SPARE_TASKS.has(task) && s.tooSmall.has(m)) return false;
       const q = s.quota.get(m);
       if (!SPARE_TASKS.has(task) || !q) return true;
       // The allowance refills steadily, so an old reading must not block commentary for good.
@@ -537,7 +544,16 @@ export class LlmRouter {
       if (status === 429 && NO_QUOTA.test(body)) this.skipModel(s, err, 'no quota for this model', model);
       else {
         const wait = Math.max(retryDelayMs(res, body, this.now()) ?? 30_000, 1000);
-        if (!DAILY.test(body)) this.open(s, wait);
+        if (PER_MODEL.test(body) && TOO_LARGE.test(body) && SPARE_TASKS.has(req.task)) {
+          // Waiting cannot help: a commentary batch never fits this model's per-minute tokens. Short questions still do.
+          s.tooSmall.add(model);
+          err.retry = this.pickModel(s, req.task) !== undefined;
+        } else if (GROQ_MODEL_LIMIT.test(body) && !DAILY.test(body)) {
+          // Each model has its own per-minute allowance: rest this one only, the next can answer now.
+          s.paused.set(model, this.now() + wait);
+          if (this.pickModel(s, req.task) !== undefined) err.retry = true;
+          else if (!SPARE_TASKS.has(req.task) || this.pickModel(s, 'ask') === undefined) this.open(s, wait);
+        } else if (!DAILY.test(body)) this.open(s, wait);
         else if (!PER_MODEL.test(body)) this.open(s, Math.max(wait, DAILY_PAUSE_MS));
         else {
           s.paused.set(model, this.now() + DAILY_PAUSE_MS);

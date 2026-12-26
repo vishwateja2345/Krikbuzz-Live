@@ -18,7 +18,8 @@ export interface Client {
   /** 'replay' while missed balls are being sent: live balls wait in `queue` so order is never broken. */
   mode: 'replay' | 'live';
   queue: Ball[];
-  alive: boolean;
+  /** Pings sent since the last sign of life. */
+  unanswered: number;
   closed: boolean;
   /** Inbound message rate guard (the protocol is server -> client, only "ping" is expected). */
   msgWindowAt?: number;
@@ -37,6 +38,8 @@ const MAX_CACHED_READS = 8;
 
 /** Pings go out in this many slices per interval so one heartbeat never stalls the loop for every client at once. */
 const HEARTBEAT_SLICES = 20;
+/** One late pong is normal on a mobile network or a busy small server; two in a row mean the client is gone. */
+const MAX_UNANSWERED_PINGS = 2;
 
 /** Viewer counts are checked this often, and a match gets at most one viewers frame per VIEWERS_MIN_GAP_MS. */
 const VIEWERS_TICK_MS = 1000;
@@ -364,7 +367,7 @@ export class Hub {
       lastSeq: since ?? rt.lastSeq,
       mode: since === undefined ? 'live' : 'replay',
       queue: [],
-      alive: true,
+      unanswered: 0,
       closed: false,
     };
     this.perIp.set(p.ip, (this.perIp.get(p.ip) ?? 0) + 1);
@@ -375,10 +378,10 @@ export class Hub {
       set.add(c);
     }
     ws.on('pong', () => {
-      c.alive = true;
+      c.unanswered = 0;
     });
     ws.on('message', (data) => {
-      c.alive = true;
+      c.unanswered = 0;
       const now = Date.now();
       if (c.msgWindowAt === undefined || now - c.msgWindowAt >= 1000) {
         c.msgWindowAt = now;
@@ -599,11 +602,11 @@ export class Hub {
     for (const rt of this.runtimes.values()) {
       for (const c of rt.clients) {
         if (c.id % HEARTBEAT_SLICES !== slice) continue;
-        if (!c.alive) {
+        if (c.unanswered >= MAX_UNANSWERED_PINGS) {
           this.kill(c);
           continue;
         }
-        c.alive = false;
+        c.unanswered++;
         try {
           c.ws.ping();
         } catch {

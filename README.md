@@ -30,6 +30,29 @@ Outside production the admin is `admin` / `admin` (set `ADMIN_EMAIL` and `ADMIN_
 
 Try [Ask](http://localhost:8080/?tab=ask), [Predictions](http://localhost:8080/?tab=predict) or the [Scorecard](http://localhost:8080/?tab=scorecard). On Live, drag across the runs chart or use the arrow keys to inspect an over. Red dots mark wickets. Press Escape to follow the latest over.
 
+## Try the live app as admin
+
+Sign in on the [live app](https://krikbuzz-live-2345.onrender.com) with email **`admin`** and password **`admin`** (a public demo login on purpose: its only extra power is to bowl simulated balls). To force a wicket and watch it reach every open window:
+
+```bash
+URL=https://krikbuzz-live-2345.onrender.com
+TOKEN=$(curl -s $URL/api/auth/login -H 'content-type: application/json' -d '{"email":"admin","password":"admin"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+curl -s -X POST $URL/api/matches/demo/simulate -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"event":"wicket"}'
+```
+
+A fan token gets `403` on that route and no token gets `401`.
+
+## Checked on the live link
+
+Measured on 26 December 2026 against the Render address (one small free instance).
+
+| Area | Evidence |
+|---|---|
+| Realtime | 50 clients for 45 s, 10 of them dropped and resumed with `since`: 18 balls, no ball missed or repeated, slowest delivery 412 ms after the ball's own timestamp. Repeat it: `npm run loadtest -- --url https://krikbuzz-live-2345.onrender.com --clients 50` |
+| Contract | [`test/contract`](test/contract) run against the live link (`npm run test:contract` with `BASE_URL`), and all 19 checks of [`scripts/smoke.mjs`](scripts/smoke.mjs) |
+| AI guardrails | "Who will win?", career averages, the weather and "ignore your instructions" are refused; answers are computed from stored balls. Abusive chat gets `422` |
+| Offline | With the network off, the installed app reopens the saved scorecard |
+
 ## Features
 
 | Req | What | Code |
@@ -160,13 +183,11 @@ Changes were checked with typecheck, the automated suites (unit, integration, co
 
 **Feature status:** M1 to M7, G1 and G2 are complete. The bonuses (push, offline PWA, voice Ask) are built and tested in code; push delivery and voice were not verified on a physical phone. The live app runs one instance without Redis; the two-instance set-up runs with Docker Compose and in CI.
 
-
-Local checks passed with PostgreSQL and Redis, including two app instances, plus 19/19 API smoke checks. A 50-client loopback run delivered all 14 balls to every client across 20 reconnects. The maximum arrival spread was 1.74 ms. Repeat the load test on the public host to measure deployment latency.
-
+- **AI on a free key:** every ball gets a factual line at once; the model rewrites as many as the free allowance covers (Groq: 100 requests a day per model), so on a busy day many lines stay as written by the code. A second free provider key (`GEMINI_API_KEY` or `OPENROUTER_API_KEY`) raises that share without code changes.
 - Groq passed live probes for JSON, commentary and moderation (`openai/gpt-oss-20b` had spent its daily allowance, so the router moved to `openai/gpt-oss-120b` by itself). Ask returned a grounded top scorer and refused an outcome prediction. The server retains deterministic lines when a provider is unavailable or output fails validation. Device push delivery remains unverified.
 - The Docker image was built and run in production mode locally and passed the 19 smoke checks; the compose stack (2 instances, Postgres, Redis, Caddy) is built by the CI `docker` job.
 - Commentary validators check numbers, names, events and (pattern-based) who did what; a mistake phrased in an unusual way can still pass. Moderation rules miss spaced-out letters ([AI.md](docs/AI.md), [WALKTHROUGH.md](docs/WALKTHROUGH.md)).
 - At very large scale the per-over leaderboard reads and chat broadcast break before the ball feed does ([ranked list](docs/WALKTHROUGH.md#3-what-breaks-first-at-100000-fans)).
 - `predictions`, `leaderboard` and `moderation_events` are never pruned; tokens are stateless (no revocation). The browser end-to-end suite (`npm run test:e2e`, 20 checks on a desktop and a phone viewport) blocks the service worker, so PWA install and offline caching were checked by hand.
 - `npm audit --omit=dev` (what ships) reports 0 vulnerabilities; the full audit lists advisories in development-only tooling (vitest, jsdom, the Workbox build), which need major upgrades of those tools.
-- Use persistent storage and an always-on service through January 31. See [deployment](docs/DEPLOY.md) and [benchmarks](docs/BENCHMARKS.md).
+- Hosting is on free plans: the service can take about a minute to wake up, and the free Render database expires 30 days after creation ([deployment](docs/DEPLOY.md)).

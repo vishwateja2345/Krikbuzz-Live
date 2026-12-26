@@ -41,7 +41,7 @@ describe('backend origin', () => {
 describe('vercel.json', () => {
   it('falls back to the app shell for pages only, never for files or the API', () => {
     const { rewrites } = JSON.parse(readFileSync('vercel.json', 'utf8')) as { rewrites: { source: string }[] };
-    const page = new RegExp(`^${rewrites[0]!.source}$`);
+    const page = new RegExp(`^${rewrites.at(-1)!.source}$`);
     for (const p of ['/', '/match/demo']) expect(page.test(p), p).toBe(true);
     for (const p of ['/api/health', '/ws', '/sw.js', '/assets/index-abc.js']) expect(page.test(p), p).toBe(false);
   });

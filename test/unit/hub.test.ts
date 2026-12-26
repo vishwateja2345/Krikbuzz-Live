@@ -608,6 +608,26 @@ describe('Hub: heartbeat, watchdog and shutdown', () => {
     expect(alive.closes[0]).toEqual({ code: 1001, reason: 'server shutting down' });
   });
 
+  it('forgives one late pong', async () => {
+    const { id } = await seed(1);
+    const hub = newHub();
+    const slow = socket();
+    slow.autoPong = false;
+    await hub.attach(asWs(slow), { matchId: id, since: undefined, userId: null, ip: ip() });
+    const beat = () => {
+      for (let i = 0; i < 20; i++) (hub as unknown as { heartbeat(): void }).heartbeat();
+    };
+    beat(); // pinged, no answer yet
+    beat(); // still late: pinged again
+    expect(slow.terminated).toBe(false);
+    slow.emit('pong');
+    beat();
+    beat();
+    expect(slow.terminated).toBe(false);
+    beat();
+    expect(slow.terminated).toBe(true);
+  });
+
   it('polls the database when a match went silent, so a lost last ball still reaches the fans', async () => {
     const { s, id } = await seed(10);
     const hub = newHub();

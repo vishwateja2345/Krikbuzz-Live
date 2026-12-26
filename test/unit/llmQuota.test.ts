@@ -69,3 +69,36 @@ describe('commentary leaves part of the reported allowance', () => {
     expect(router.canServe('commentary')).toBe(true);
   });
 });
+
+describe('per-minute limits per model', () => {
+  const reject = (message: string) => new Response(JSON.stringify({ error: { message } }), { status: 429 });
+  const minute = (m: string) => reject(`Rate limit reached for model \`${m}\` on output tokens per minute (OTPM): Limit 1000, Used 674, Requested 600. Please try again in 16s.`);
+  const tooLarge = (m: string) => reject(`Request too large for model \`${m}\` on output tokens per minute (OTPM): Limit 1000, Requested 2048.`);
+
+  it('rests only the busy model, answers from the next one and comes back after the wait', async () => {
+    let busy = true;
+    const { router, calls, clock } = setup((m) => (m === 'small' && busy ? minute(m) : ok()));
+    expect((await router.complete(ask)).model).toBe('big');
+    expect(router.stats()[0]!.available).toBe(true);
+    busy = false;
+    clock.t += 16_000 + 1000;
+    expect((await router.complete(ask)).model).toBe('small');
+    expect(calls).toEqual(['small', 'big', 'small']);
+  });
+
+  it('pauses the provider for the wait when every model is busy', async () => {
+    const { router } = setup(minute);
+    await expect(router.complete(ask)).rejects.toBeInstanceOf(LlmUnavailableError);
+    expect(router.canServe('ask')).toBe(false);
+  });
+
+  it('a commentary batch that can never fit does not stop questions on the same model', async () => {
+    let batch = true;
+    const { router, calls } = setup((m) => (batch ? tooLarge(m) : ok()));
+    await expect(router.complete(commentary)).rejects.toBeInstanceOf(LlmUnavailableError);
+    expect(calls).toEqual(['small', 'big']);
+    expect(router.canServe('commentary')).toBe(false);
+    batch = false;
+    expect((await router.complete(ask)).model).toBe('small');
+  });
+});
