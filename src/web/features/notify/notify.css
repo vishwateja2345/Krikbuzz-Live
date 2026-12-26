@@ -1,0 +1,85 @@
+.notify {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.notify .notify__toggle {
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+}
+
+.notify .notify__toggle[aria-pressed='true'] {
+  --btn-bg: var(--accent-soft);
+  --btn-border: var(--accent);
+}
+
+.notify .notify__toggle[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+
+.notify__state {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.notify__toggle[aria-pressed='true'] .notify__state {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Floats under the buttons so a message never pushes the header taller. */
+.notify__msg {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 2 * var(--space-3)));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.notify__msg:empty {
+  display: none;
+}
+
+.notify__msg--error {
+  border-color: var(--danger);
+}
+
+/* Phones: icon-only buttons (the text stays for screen readers) so both fit beside the connection badge. */
+@media (max-width: 479px) {
+  .notify .notify__toggle,
+  .notify .notify__test {
+    padding-inline: var(--space-2);
+  }
+
+  .notify__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .notify__state {
+    display: none;
+  }
+}

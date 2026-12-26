@@ -1,0 +1,96 @@
+/* Sign-in / create-account dialog. Tokens only; the shared .btn/.input/.field/.segmented primitives do the rest. */
+.auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  overflow-y: auto;
+  background: rgba(4, 8, 18, 0.76);
+}
+
+.auth-dialog {
+  display: grid;
+  gap: var(--space-4);
+  width: min(26rem, 100%);
+  max-height: calc(100dvh - 2 * var(--space-3));
+  padding: var(--space-5) var(--space-4);
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.auth-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.auth-dialog__title {
+  font-size: 1.25rem;
+}
+
+.auth-dialog .auth-dialog__close {
+  flex: none;
+  padding: 0;
+}
+
+.auth-dialog__reason {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.auth-dialog .auth-dialog__modes {
+  display: flex;
+  width: 100%;
+}
+
+.auth-dialog .auth-dialog__modes .segmented__btn {
+  flex: 1 1 0;
+}
+
+.auth-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.auth-password {
+  position: relative;
+}
+
+.auth-password .input {
+  padding-right: calc(var(--tap) + var(--space-1));
+}
+
+.auth-dialog .auth-password__toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--tap);
+  min-height: 0;
+  padding: 0;
+}
+
+.auth-form__error {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.auth-form__error-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.auth-dialog .auth-form__submit {
+  width: 100%;
+}

@@ -1,0 +1,131 @@
+.chat__logwrap {
+  position: relative;
+}
+
+.chat__log {
+  min-height: 7rem;
+  max-height: min(22rem, 55vh);
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+}
+
+.chat__log .panel-empty {
+  padding: var(--space-4) 0;
+  border: 0;
+}
+
+.chat__list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.chat__msg {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  max-width: 92%;
+  justify-self: start;
+}
+
+.chat__msg--mine {
+  justify-self: end;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius) var(--radius) var(--radius-sm) var(--radius);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chat__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  font-size: 0.75rem;
+}
+
+.chat__author {
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.chat__msg--mine .chat__author {
+  color: var(--accent);
+}
+
+.chat__text {
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.chat__msg--mine .chat__text {
+  color: var(--text);
+}
+
+.chat .chat__pill {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-2);
+  transform: translateX(-50%);
+  box-shadow: var(--shadow);
+}
+
+.chat__composer {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.chat__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.chat .chat__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap);
+  max-height: 120px;
+  padding: 10px var(--space-3);
+  resize: none;
+  line-height: 1.35;
+}
+
+.chat .chat__send {
+  flex: none;
+  padding: 0;
+}
+
+.chat .chat__signin {
+  width: 100%;
+}
+
+.chat__count {
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chat__count--low {
+  color: var(--warn);
+}
+
+.chat__error {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--text);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.chat__note {
+  font-size: 0.75rem;
+}

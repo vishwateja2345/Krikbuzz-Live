@@ -1,0 +1,52 @@
+/* Layout helpers for the shared panel states. Colours and spacing come from the design tokens only. */
+.panel-skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.panel-skeleton__row {
+  height: 18px;
+}
+
+.panel-skeleton__row:first-of-type {
+  width: 60%;
+}
+
+.panel-error {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.panel-error__text {
+  min-width: 0;
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.panel-error .error-box__retry {
+  margin-top: 0;
+}
+
+.panel-empty {
+  padding: var(--space-4) var(--space-3);
+}
+
+.panel-empty__title {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.panel-empty__hint {
+  font-size: 0.875rem;
+}
+
+/* The global :focus-visible ring already covers summaries; this only sizes them as touch targets. */
+.panel-details > summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-2);
+}
