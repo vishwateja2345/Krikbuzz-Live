@@ -406,6 +406,19 @@ describe('loadConfig', () => {
     expect(dev).toMatchObject({ env: 'development', adminEmail: 'admin@krikbuzz.live' });
   });
 
+  it('in production the admin account needs both ADMIN_EMAIL and ADMIN_PASSWORD, or neither', () => {
+    const prod = { NODE_ENV: 'production' };
+    expect(() => loadConfig({ ...prod, ADMIN_EMAIL: 'boss@example.com' }, { dotenv: false })).toThrowError(/ADMIN_EMAIL and ADMIN_PASSWORD together/);
+    expect(() => loadConfig({ ...prod, ADMIN_PASSWORD: 'a-long-password' }, { dotenv: false })).toThrowError(/ADMIN_EMAIL and ADMIN_PASSWORD together/);
+    expect(loadConfig({ ...prod, ADMIN_EMAIL: 'boss@example.com', ADMIN_PASSWORD: 'a-long-password' }, { dotenv: false })).toMatchObject({ adminEmail: 'boss@example.com', adminPassword: 'a-long-password' });
+  });
+
+  it('refuses a too-short admin password in production', () => {
+    const prod = (extra: Record<string, string>) => loadConfig({ NODE_ENV: 'production', ...extra }, { dotenv: false });
+    expect(() => prod({ ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'short' })).toThrowError(/ADMIN_PASSWORD needs at least 8/);
+    expect(prod({ ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'long-enough-1' })).toMatchObject({ adminEmail: 'a@b.co' });
+  });
+
   it('derives the database settings from DATABASE_URL', () => {
     expect(load({ DATABASE_URL: 'postgres://u:p@h/db?sslmode=require' })).toMatchObject({ databaseUrl: 'postgres://u:p@h/db?sslmode=require', databaseSsl: true, pgliteDir: undefined });
     expect(load({ DATABASE_URL: 'postgres://u:p@h/db' }).databaseSsl).toBe(false);

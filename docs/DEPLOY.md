@@ -4,12 +4,13 @@ The app is one process type: it serves the SPA, `/api` and `/ws` on one port. Pi
 
 | Target | Files | Good for | Watch out for |
 |---|---|---|---|
+| Hugging Face Spaces | the [`Dockerfile`](../Dockerfile) plus a front-matter README (see below) | Free, no card, 2 vCPU / 16 GB, WebSockets, no cold start while it gets traffic | The disk is ephemeral: users, predictions and chat reset when the Space restarts; a Space with no visitors for about two days is paused (the keepalive workflow prevents that) |
 | Render | [`render.yaml`](../render.yaml) | Free, Git-driven, managed Postgres | Free web service sleeps after 15 min idle (cold start about a minute); free Postgres expires after 30 days |
 | Fly.io | [`fly.toml`](../fly.toml) | Always-on machine in Mumbai, WebSockets, easy second instance | Bring your own Postgres (or demo-only PGlite on an ephemeral disk) |
 | Docker or Compose | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml), [`deploy/Caddyfile`](../deploy/Caddyfile) | Local 2-instance cluster (Caddy, Postgres, Redis); any container host | The compose file ships demo admin credentials: do not expose it as is |
 | Bare VM | `npm run build`, systemd, a reverse proxy | Full control | You manage TLS, restarts and Postgres |
 
-The Dockerfile and compose file were validated statically (hadolint, `docker compose config`); the CI `docker` job builds the image and smoke-tests it. They had not been built on the author's machine when this was written.
+The image was built and run in production mode on the author's machine and `scripts/smoke.mjs` passed 19 of 19 against the container (admin check included); the CI `docker` job repeats the build and smoke test on every push.
 
 ## Environment variables
 
@@ -18,7 +19,7 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 | Variable | Needed? | Notes |
 |---|---|---|
 | `NODE_ENV` | Set `production` | The image, `render.yaml` and `fly.toml` set it. In production there is **no default admin** and `TRUST_PROXY` defaults to false |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. If just one variable is set, no admin is created. Outside production they default to `admin@krikbuzz.live` / `admin12345`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so those targets only need the password |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. In production the server refuses to start when only one of the two is set; with neither it starts without an admin and logs a warning. Outside production they default to `admin@krikbuzz.live` / `admin12345`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so those targets only need the password |
 | `DATABASE_URL` | Yes for anything shared or durable | Without it: embedded PGlite in `PGLITE_DIR` (`/data/pg` in the image). `sslmode=require` in the URL turns TLS on |
 | `PORT`, `HOST` | Platform-specific | Default 8080 on 0.0.0.0 |
 | `JWT_SECRET` | Optional | Blank: generated once and stored in the database (shared by all instances) |
@@ -34,6 +35,26 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 - Render: `render.yaml` lists the secrets with `sync: false`; the dashboard asks for them **when the blueprint is first created** and never stores them in Git. Change them later under the service's Environment tab. Fly: `fly secrets set ...`. Containers and VMs: the platform's secret store or a root-only `EnvironmentFile`.
 - The admin password is only used when the admin account does not exist yet: an existing account's password is **never overwritten**, so changing `ADMIN_PASSWORD` later does nothing. To reset it, delete the row (`DELETE FROM users WHERE email = 'admin@krikbuzz.live'`) and restart, or use a new `ADMIN_EMAIL`.
 - An LLM key is read from the environment only. `npm run ai:smoke` shows which providers are active without printing keys; `/api/ready` shows their health.
+
+## Hugging Face Spaces (Docker)
+
+Free, no card, an always-on container while it gets traffic and no 15-minute sleep, which makes it the most forgiving host for a live demo. The free disk is ephemeral: when the Space restarts, the embedded database starts again (the demo match simply begins a new game; fans sign up again). For durable data set `DATABASE_URL` to an external Postgres. Check its free plan against a simulator that writes every 2.5 s: Neon's free compute allowance (100 CU-hours a month, as of Dec 2026) is used up in about 17 days by a database that never idles, so it would be suspended until the next billing period; a Supabase free project stays active while it gets queries but is paused after a week without any.
+
+1. huggingface.co, **New Space**, SDK **Docker** (blank), public. The URL is `https://<user>-<space>.hf.space`.
+2. Space **Settings, Variables and secrets**: secrets `ADMIN_PASSWORD`, `JWT_SECRET` (`openssl rand -hex 32`, keeps logins valid across restarts) and your provider keys (rotate any key that was ever pasted into a chat); variables `ADMIN_EMAIL=admin@krikbuzz.live` and `TRUST_PROXY=1`. The image already sets `NODE_ENV=production` and `PORT=8080`.
+3. Push the code from a throwaway branch that carries the Space front matter, so the GitHub README stays clean:
+
+```bash
+git checkout -b hf-space
+{ printf -- '---\ntitle: Krikbuzz Live\nsdk: docker\napp_port: 8080\n---\n\n'; cat README.md; } > /tmp/README.hf.md && mv /tmp/README.hf.md README.md
+git commit -am "Hugging Face Space front matter"
+git remote add space https://huggingface.co/spaces/<user>/<space>
+git push --force space hf-space:main    # user name: your HF user, password: a write token from huggingface.co/settings/tokens
+git checkout main
+```
+
+4. The Space builds the Dockerfile (a few minutes). Open the URL, then run the verification below.
+5. Set the GitHub repository variable `LIVE_URL` to the Space URL so [`keepalive.yml`](../.github/workflows/keepalive.yml) pings it every 5 minutes (a Space with no visitors for about two days is paused).
 
 ## Render
 
@@ -75,7 +96,7 @@ docker compose up --build     # http://localhost:8080   (PROXY_PORT=9090 to chan
 docker compose down -v        # also deletes the Postgres volume
 ```
 
-Set `ADMIN_PASSWORD` to create a new admin. The database password in Compose is for local use. Keep this stack private. Caddy routes requests to both instances.
+Set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create an admin. The database password in Compose is for local use. Keep this stack private. Caddy routes requests to both instances.
 
 ## Bare VM
 
@@ -118,7 +139,7 @@ npm run loadtest -- --url https://<URL> --clients 100 --duration 60
 | Symptom | Cause | Fix |
 |---|---|---|
 | Server log says `web client build not found: serving the API only` | `dist/web` is missing | `npm run build` (the Docker image does it) |
-| Cannot sign in as admin in production | `ADMIN_EMAIL` or `ADMIN_PASSWORD` unset (no defaults in production, both are needed), or the admin was created earlier with another password | Use a new, unclaimed admin email address and set both variables before startup |
+| Cannot sign in as admin in production | `ADMIN_EMAIL` and `ADMIN_PASSWORD` were not both set (no defaults in production; with only one the boot fails with a message), or the admin was created earlier with another password | Use a new, unclaimed admin email address and set both variables before startup |
 | Everyone gets `429`, or per-IP limits trip at once | `TRUST_PROXY` is off behind a proxy, so all fans share the proxy's IP | `TRUST_PROXY=1` (for one proxy) |
 | WebSocket drops every minute or so | Proxy idle timeout shorter than the 20 s ping allows for | Raise the timeout; check the proxy forwards upgrades |
 | Site is slow to answer after a quiet period | Free tier slept | Enable the keepalive workflow; expect a cold start of about a minute |

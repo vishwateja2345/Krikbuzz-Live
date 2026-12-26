@@ -106,6 +106,8 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
     const password = cfg.adminPassword;
     const admin = await users.ensureAdmin(cfg.adminEmail, 'Admin', () => hashPassword(password));
     if (admin.role !== 'admin') log.warn('ADMIN_EMAIL belongs to a fan. Configure a new address for admin access.');
+  } else {
+    log.warn('No admin account created: set ADMIN_EMAIL and ADMIN_PASSWORD (both) to enable the admin-only routes.');
   }
 
   let janitor: NodeJS.Timeout | undefined;
@@ -166,6 +168,7 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
     async close() {
       if (janitor) clearInterval(janitor);
       runner.stop();
+      await runner.whenIdle();
       await commentary.stop();
       await hub.stop();
       await push.whenIdle();
