@@ -22,6 +22,7 @@
     "test:integration": "vitest run test/integration",
     "test:contract": "vitest run test/contract",
     "test:cluster": "vitest run test/cluster",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "loadtest": "tsx scripts/loadtest-ws.ts",
     "calibrate": "tsx scripts/calibrate-sim.ts",

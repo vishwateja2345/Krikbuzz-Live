@@ -83,7 +83,7 @@ Details, data model and sequence diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `src/shared/` | Types, cricket maths, scoreboard derivation, team data (server and browser) |
 | `src/server/` | `config.ts`, `context.ts`; `http/` (app, routes, WebSocket upgrade, `server.ts`), `realtime/` (hub, bus), `services/` (matches, predictions, chat, users, push, limits), `sim/` (engine, runner), `ai/` (LLM router, commentary, moderation, `ask/`, summaries), `db/` |
 | `src/web/` | React 19 PWA: `live/` (socket, reducer, provider), `features/` (predict, chat, ask, leaderboard, notify, summary), `auth/`, `client/`, `state/`, `components/`, `pwa/`, `sw.ts` |
-| `test/` | `unit/`, `integration/`, `contract/`, `security/`, `helpers/` (fake LLM, in-process server) |
+| `test/` | `unit/`, `integration/`, `contract/`, `cluster/`, `security/`, `e2e/` (Playwright), `helpers/` (fake LLM, in-process server) |
 | `scripts/` | `smoke.mjs`, `loadtest-ws.ts`, `bench-http.mjs`, `calibrate-sim.ts`, `ai-smoke.ts`, `dev-cluster.sh`, `gen-vapid.ts`, `build-server.mjs`, `gen-icons.mjs` |
 | `deploy/`, `Dockerfile`, `docker-compose.yml`, `render.yaml`, `fly.toml`, `.github/workflows/` | Deployment and CI |
 | `docs/` | [ARCHITECTURE](docs/ARCHITECTURE.md), [API](docs/API.md), [AI](docs/AI.md), [PROVIDERS](docs/PROVIDERS.md), [SCALING](docs/SCALING.md), [WALKTHROUGH](docs/WALKTHROUGH.md), [DEPLOY](docs/DEPLOY.md), [TESTING](docs/TESTING.md), [BENCHMARKS](docs/BENCHMARKS.md) |
@@ -96,6 +96,7 @@ Details, data model and sequence diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `npm run build` | `build:web` (Vite to `dist/web`) then `build:server` (esbuild to `dist/server`) |
 | `npm start` | `node dist/server/index.js` |
 | `npm test`, `test:unit`, `test:integration`, `test:contract`, `test:cluster`, `test:watch` | Vitest ([docs/TESTING.md](docs/TESTING.md)); `npm run typecheck` runs `tsc` |
+| `npm run test:e2e` | Playwright browser tests of the built app (builds and starts it on a throwaway database; installed Chrome locally) |
 | `node scripts/smoke.mjs [URL]` | 19 contract checks against a running server |
 | `npm run loadtest -- --url <URL> --clients 50 --duration 60` | WebSocket fan-out, order and reconnect-replay load test |
 | `node scripts/bench-http.mjs <URL> -c 1,16,64 -d 10` | Dependency-free HTTP load generator: requests per second and p50/p90/p99 latency per concurrency level; see [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
@@ -146,6 +147,6 @@ Local checks passed with PostgreSQL and Redis, including two app instances, plus
 - The Docker image was built and run in production mode locally and passed the 19 smoke checks; the compose stack (2 instances, Postgres, Redis, Caddy) is built by the CI `docker` job.
 - Commentary validators check numbers, names, events and (pattern-based) who did what; a mistake phrased in an unusual way can still pass. Moderation rules miss spaced-out letters ([AI.md](docs/AI.md), [WALKTHROUGH.md](docs/WALKTHROUGH.md)).
 - At very large scale the per-over leaderboard reads and chat broadcast break before the ball feed does ([ranked list](docs/WALKTHROUGH.md#3-what-breaks-first-at-100000-fans)).
-- `predictions`, `leaderboard` and `moderation_events` are never pruned; tokens are stateless (no revocation); no automated browser end-to-end suite.
+- `predictions`, `leaderboard` and `moderation_events` are never pruned; tokens are stateless (no revocation). The browser end-to-end suite (`npm run test:e2e`, 20 checks on a desktop and a phone viewport) blocks the service worker, so PWA install and offline caching were checked by hand.
 - `npm audit --omit=dev` (what ships) reports 0 vulnerabilities; the full audit lists advisories in development-only tooling (vitest, jsdom, the Workbox build), which need major upgrades of those tools.
 - Use persistent storage and an always-on service through January 31. See [deployment](docs/DEPLOY.md) and [benchmarks](docs/BENCHMARKS.md).

@@ -257,6 +257,34 @@ describe('operational endpoints', () => {
     }
   });
 
+  it('answers 503 with Retry-After while the database cannot be reached, and 500 for any other fault', async () => {
+    const db = srv.ctx.db;
+    const { query, tx } = db;
+    const failWith = (err: Error) => {
+      db.query = db.tx = (async () => {
+        throw err;
+      }) as never;
+    };
+    try {
+      failWith(Object.assign(new Error('getaddrinfo ENOTFOUND postgres'), { code: 'ENOTFOUND' }));
+      const down = await srv.getJson('/api/matches/demo/predictions/leaderboard?limit=77');
+      const list = await srv.getJson('/api/matches');
+      for (const res of [down, list].filter((r) => r.status !== 404)) {
+        expect(res.status).toBe(503);
+        expect(res.json.error).toBe('temporarily_unavailable');
+        expect(res.headers.get('retry-after')).toBe('5');
+        expect(res.text).not.toContain('postgres');
+      }
+      failWith(new Error('column "x" does not exist'));
+      const wrong = await srv.getJson('/api/matches');
+      expect(wrong.status).toBe(500);
+      expect(wrong.text).not.toContain('column');
+    } finally {
+      db.query = query;
+      db.tx = tx;
+    }
+  });
+
   it('publishes the client configuration, including the chat limit', async () => {
     const res = await srv.getJson('/api/config');
     expect(res.json).toMatchObject({ matchId: 'demo', features: { ai: false, push: true, redis: false }, limits: { chat: { limit: 5, windowMs: 10_000 } }, version: expect.any(String) });

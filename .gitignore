@@ -10,4 +10,5 @@ coverage/
 .vite/
 .cache/
 test-results/
+playwright-report/
 .vscode/

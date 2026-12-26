@@ -13,8 +13,23 @@ Vitest 3 runs everything (`vitest.config.ts`: `test/**/*.test.ts` and `src/**/*.
 | Security | [test/security](../test/security) | Regression checks covering authentication, proxy handling, rate limits, input validation, push, the client and AI guardrails | Nothing |
 | Smoke and load | [`scripts/smoke.mjs`](../scripts/smoke.mjs), [`scripts/loadtest-ws.ts`](../scripts/loadtest-ws.ts) | 19 live checks against any URL; fan-out, order, completeness and reconnect replay with many sockets | A running server |
 | Cluster | [`test/cluster/cluster.test.ts`](../test/cluster/cluster.test.ts) (`npm run test:cluster`) | Two in-process instances on one PostgreSQL and one Redis: one ball per slot, fan-out across instances, shared chat limit, one scoring per prediction, Redis loss and recovery, the writer stopped mid-stream | `TEST_DATABASE_URL` and `TEST_REDIS_URL` (the suite skips itself without both) |
+| Browser end-to-end | [`test/e2e/`](../test/e2e) (`npm run test:e2e`) | The built app in a real browser, on a desktop and a phone viewport: live scoreboard and feed, sign-up, predictions (lock, duplicate, leaderboard), chat between two browser contexts and moderation, Ask answers and refusals, scorecard and match story, offline then online with no gap or duplicate in the feed, keyboard tabs, no console errors or failed `/api` calls, no sideways scroll at 320 px | Chrome (or Playwright's Chromium), a free port 8197 |
 
-Not automated: browser end-to-end (layout, focus and PWA behaviour were checked by hand in Chromium; component tests cover the logic), and real LLM providers (use `npm run ai:smoke`).
+Not automated: PWA install and service worker behaviour (the e2e run blocks the service worker), and real LLM providers (use `npm run ai:smoke`).
+
+## Browser end-to-end tests
+
+`npm run test:e2e` runs Playwright ([`playwright.config.ts`](../playwright.config.ts)). Its `webServer` runs [`test/e2e/serve.mjs`](../test/e2e/serve.mjs), which builds the app (`npm run build`; set `E2E_SKIP_BUILD=1` to reuse `dist/`) and starts `node dist/server/index.js` on `127.0.0.1:8197` with:
+
+- a fresh temporary `PGLITE_DIR`, deleted on exit (a developer's `.data` is never touched);
+- no LLM providers (`LLM_PROVIDERS=none`), so chat moderation uses the rules only and Ask uses its rule planner and templates;
+- `SIM_INTERVAL_MS=700`, `SIM_OVERS=50` (a game cannot roll over during the run), and test-only `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `JWT_SECRET`.
+
+It never reuses a running server: if port 8197 is taken, change it with `E2E_PORT`. The browser is the installed Chrome locally and Playwright's bundled Chromium with `E2E_BROWSER=chromium` (CI runs `npx playwright install --with-deps chromium` first). The `desktop` (1280 px) and `phone` (Pixel 7 emulation) projects run the same specs.
+
+Forced events and bursts of balls go through `POST /api/matches/demo/simulate` as the admin. Tests wait on page state (`expect` retries and `expect.poll`), never on fixed sleeps. They run on one worker because they share one live match and admin bursts would otherwise lock the overs another test is predicting; a full run takes under a minute. Failures leave screenshots and traces in `test-results/e2e/` and an HTML report in `playwright-report/` (CI uploads both as the `playwright-failures` artifact).
+
+The offline test uses `context.setOffline`: while offline, the admin bowls extra balls so the page demonstrably misses some, then on reconnect the feed's `data-seq` rows must be strictly consecutive and equal to `GET /api/matches/demo/balls`.
 
 ## Brief requirement to tests
 
@@ -41,6 +56,7 @@ Not automated: browser end-to-end (layout, focus and PWA behaviour were checked 
 | `npm run test:integration` | `test/integration` |
 | `npm run test:contract` | `test/contract` |
 | `npm run test:cluster` | `test/cluster` (needs `TEST_DATABASE_URL` and `TEST_REDIS_URL`) |
+| `npm run test:e2e` | Browser tests with Playwright (builds and starts the app itself; not part of `npm test`) |
 | `npm run test:watch` | Vitest watch mode |
 | `npx vitest run test/security` | The security suites (no dedicated script) |
 | `npx vitest run src/web` | The web tests |
@@ -103,6 +119,7 @@ Contract tests sign up throwaway fans (deployed links limit sign-ups per IP, so 
 |---|---|
 | `verify` | `npm ci`, `npm run typecheck`, `npx vitest run test/unit src/web test/security` (PGlite), `npm run build` |
 | `integration` | Postgres 16 and Redis 7 service containers; `DATABASE_URL`, `REDIS_URL` and the three `TEST_*` variables set; `npx vitest run test/unit` again with the real-service variants, then `npx vitest run test/integration test/contract test/cluster` |
+| `e2e` | `npm ci`, Playwright's Chromium, `npm run test:e2e` (`E2E_BROWSER=chromium`); uploads `playwright-report/` and `test-results/` as an artifact when it fails |
 | `docker` | Builds the image, starts it with no `DATABASE_URL` (so the PGlite fallback under `/data` is exercised) and curls `/api/health` and `/` |
 
 Run the live checks separately. CI uses fake providers, and browser push delivery needs a real device.

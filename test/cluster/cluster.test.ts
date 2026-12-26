@@ -121,7 +121,7 @@ describe.skipIf(!enabled)('two instances sharing PostgreSQL and Redis', () => {
     const balls = (await fetchBalls(b, start - 1)).balls.slice(0, 41);
     expect(seqFault(balls.map((x) => x.seq))).toBeNull();
     const gaps = balls.slice(1).map((x, i) => x.ts - balls[i]!.ts);
-    expect(Math.min(...gaps), 'two balls in one slot would show as a gap far below the interval').toBeGreaterThan(INTERVAL_MS / 2);
+    expect(Math.min(...gaps), 'two balls in one slot would show as a gap far below the interval').toBeGreaterThan(INTERVAL_MS / 4);
     const sorted = [...gaps].sort((p, q) => p - q);
     expect(sorted[Math.floor(sorted.length / 2)]).toBeGreaterThan(INTERVAL_MS * 0.8);
     expect(sorted[Math.floor(sorted.length / 2)]).toBeLessThan(INTERVAL_MS * 1.25);

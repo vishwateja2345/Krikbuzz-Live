@@ -54,7 +54,7 @@ With the compose cluster (`docker compose up --build`; the process-level equival
 | Same ball on both | The WebSocket one-liner in [WALKTHROUGH.md](WALKTHROUGH.md#show-it-live) against `:8081` and `:8082` | The same `seq` on both, milliseconds apart |
 | Lose an instance | `docker compose stop app1` | The site stays up; sockets of `app1` reconnect through Caddy with `since=lastSeq`; the next ball arrives within a slot |
 | Lose Redis | `docker compose stop redis` | `/api/ready` says `degraded`; balls keep arriving, the other instance's within a few seconds |
-| Lose the database (by code reading, not run) | `docker compose stop postgres` | `/api/ready` says `degraded` with HTTP 503; Caddy probes `/api/health`, because a shared database outage must not take every instance out of rotation. Ticks fail and are logged (`simulator tick failed`), WebSocket replay keeps being served from the ring buffer; ticking resumes with one ball per slot when it returns |
+| Lose the database | `docker compose stop postgres` | `/api/ready` says `degraded` with HTTP 503; Caddy probes `/api/health`, because a shared database outage must not take every instance out of rotation. Ticks fail and are logged (`simulator tick failed`), WebSocket replay keeps being served from the ring buffer; REST reads answer 503 with `Retry-After: 5`; ticking resumes with one ball per slot when it returns. Run on 2026-12-26 with app1, Redis and Postgres stopped in turn: two clients received every ball once, in order, with no reconnect; the longest silence was 10 s, during the Postgres stop |
 
 ### Metrics to watch
 
