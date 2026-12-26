@@ -8,6 +8,7 @@ Next I would test from multiple regions and reduce leaderboard reads during busy
 
 ## Before locking the links
 
+- Host: [DEPLOY.md](DEPLOY.md) lists the options. A Hugging Face Docker Space plus the keepalive workflow is the quickest free path (no card, no 15-minute sleep); Render's free Postgres expires after 30 days and Neon's free compute runs out in about 17 days under a simulator that writes every 2.5 seconds.
 - Confirm the public repository meets the creation-date rule. Include the new files, README, ARCHITECTURE and .env.example. Check the full history for credentials.
 - Rotate the provider key and set the replacement only in the server environment. Configure production admin credentials on a fresh database. Keep passwords out of the README.
 - Confirm the host and persistent database stay available through January 31. A 30-day database provisioned on December 26 would expire too soon.

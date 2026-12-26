@@ -144,7 +144,8 @@ Local checks passed with PostgreSQL and Redis, including two app instances, plus
 
 - Groq passed live probes for JSON, commentary and moderation (`openai/gpt-oss-20b` had spent its daily allowance, so the router moved to `openai/gpt-oss-120b` by itself). Ask returned a grounded top scorer and refused an outcome prediction. The server retains deterministic lines when a provider is unavailable or output fails validation. Device push delivery remains unverified.
 - The Docker image was built and run in production mode locally and passed the 19 smoke checks; the compose stack (2 instances, Postgres, Redis, Caddy) is built by the CI `docker` job.
-- Commentary validators check numbers, names and events but not who did what; moderation rules miss spaced-out letters ([AI.md](docs/AI.md), [WALKTHROUGH.md](docs/WALKTHROUGH.md)).
+- Commentary validators check numbers, names, events and (pattern-based) who did what; a mistake phrased in an unusual way can still pass. Moderation rules miss spaced-out letters ([AI.md](docs/AI.md), [WALKTHROUGH.md](docs/WALKTHROUGH.md)).
 - At very large scale the per-over leaderboard reads and chat broadcast break before the ball feed does ([ranked list](docs/WALKTHROUGH.md#3-what-breaks-first-at-100000-fans)).
 - `predictions`, `leaderboard` and `moderation_events` are never pruned; tokens are stateless (no revocation); no automated browser end-to-end suite.
+- `npm audit --omit=dev` (what ships) reports 0 vulnerabilities; the full audit lists advisories in development-only tooling (vitest, jsdom, the Workbox build), which need major upgrades of those tools.
 - Use persistent storage and an always-on service through January 31. See [deployment](docs/DEPLOY.md) and [benchmarks](docs/BENCHMARKS.md).

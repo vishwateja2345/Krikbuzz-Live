@@ -53,7 +53,7 @@ git push --force space hf-space:main    # user name: your HF user, password: a w
 git checkout main
 ```
 
-4. The Space builds the Dockerfile (a few minutes). Open the URL, then run the verification below.
+4. The Space builds the Dockerfile (a few minutes). Open the URL, then run the verification below. Submit the direct `https://<user>-<space>.hf.space` address, not the huggingface.co page: that page embeds the app in an iframe, which the app's `X-Frame-Options` / `frame-ancestors` headers refuse.
 5. Set the GitHub repository variable `LIVE_URL` to the Space URL so [`keepalive.yml`](../.github/workflows/keepalive.yml) pings it every 5 minutes (a Space with no visitors for about two days is paused).
 
 ## Render
