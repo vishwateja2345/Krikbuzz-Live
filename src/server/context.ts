@@ -105,6 +105,7 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
 
   if (cfg.adminEmail && cfg.adminPassword) {
     const password = cfg.adminPassword;
+    if (cfg.env === 'production' && password.length < 8) log.warn('ADMIN_PASSWORD is short and easy to guess: anyone who signs in with it can drive the match.');
     const admin = await users.ensureAdmin(cfg.adminEmail, 'Admin', () => hashPassword(password));
     if (admin.role !== 'admin') log.warn('ADMIN_EMAIL belongs to a fan. Configure a new address for admin access.');
   } else {

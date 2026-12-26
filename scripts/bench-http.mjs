@@ -2,7 +2,7 @@
 // Tiny dependency-free HTTP load generator (closed loop, keep-alive) for the Krikbuzz REST API.
 //   node scripts/bench-http.mjs http://localhost:8080/api/health -c 1,16,64,256 -d 10 -p 2
 //   node scripts/bench-http.mjs http://localhost:8080/api/auth/login -X POST -H 'content-type: application/json' \
-//        --body '{"email":"admin@krikbuzz.live","password":"admin12345"}' -c 1,4,16
+//        --body '{"email":"admin","password":"admin"}' -c 1,4,16
 import { fork } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import http from 'node:http';

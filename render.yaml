@@ -27,10 +27,10 @@ services:
           name: krikbuzz-db
           property: connectionString
       - key: ADMIN_EMAIL
-        value: admin@krikbuzz.live
-      # Generated once: read it in the dashboard, Environment tab.
+        value: admin
+      # Public demo login, chosen on purpose: the admin can only deliver simulated balls.
       - key: ADMIN_PASSWORD
-        generateValue: true
+        value: admin
       - key: LLM_PROVIDERS
         value: groq
       - key: GROQ_API_KEY

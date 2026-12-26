@@ -20,7 +20,7 @@ Needs Node 20.19 or newer (22 recommended) and npm. Without `DATABASE_URL` the s
 | Development with hot reload | `npm install && npm run dev` (API on :8080, Vite on :5173) | http://localhost:5173 |
 | Docker: 2 app instances + Postgres + Redis + Caddy | `cp .env.example .env && docker compose up --build` | http://localhost:8080 |
 
-Outside production the admin is `admin@krikbuzz.live` / `admin12345` (set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to change; production has no default). Check any running server with `node scripts/smoke.mjs http://localhost:8080` (19 contract checks, exit code 1 on failure; the admin check runs when `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set in the environment, otherwise it is skipped). Deploying: [docs/DEPLOY.md](docs/DEPLOY.md).
+Outside production the admin is `admin` / `admin` (set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to change; production has no default). Check any running server with `node scripts/smoke.mjs http://localhost:8080` (19 contract checks, exit code 1 on failure; the admin check runs when `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set in the environment, otherwise it is skipped). Deploying: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 Try [Ask](http://localhost:8080/?tab=ask), [Predictions](http://localhost:8080/?tab=predict) or the [Scorecard](http://localhost:8080/?tab=scorecard). On Live, drag across the runs chart or use the arrow keys to inspect an over. Red dots mark wickets. Press Escape to follow the latest over.
 

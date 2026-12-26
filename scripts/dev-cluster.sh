@@ -21,8 +21,8 @@ PG_PORT="${PG_PORT:-54391}"
 REDIS_PORT="${REDIS_PORT:-6391}"
 SIM_INTERVAL_MS="${SIM_INTERVAL_MS:-2500}"
 PROXY_BIND="${PROXY_BIND:-127.0.0.1}"
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@krikbuzz.live}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin12345}"
+ADMIN_EMAIL="${ADMIN_EMAIL:-admin}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin}"
 SERVER_ENTRY="${SERVER_ENTRY:-$ROOT/dist/server/index.js}"
 TMP_BASE="${KB_TMP_BASE:-/private/tmp}"
 
@@ -206,7 +206,7 @@ Krikbuzz cluster is up. Press Ctrl-C to stop it and delete $RUN_DIR
   instance b                   http://127.0.0.1:$APP_B_PORT
   postgres                     $DATABASE_URL
   redis                        $REDIS_URL
-  admin login                  $ADMIN_EMAIL (password from ADMIN_PASSWORD, demo default admin12345)
+  admin login                  $ADMIN_EMAIL (password from ADMIN_PASSWORD, demo default admin)
   logs                         $RUN_DIR/*.log
 
 Verify fan-out: \`curl -s localhost:$PROXY_PORT/api/ready\` alternates instance a/b; with Node 22+ watch both instances directly,

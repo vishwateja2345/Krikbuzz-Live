@@ -283,7 +283,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotenv?
   const adminEmail = str(env, 'ADMIN_EMAIL');
   const adminPassword = str(env, 'ADMIN_PASSWORD');
   if (prod && Boolean(adminEmail) !== Boolean(adminPassword)) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD together (or neither): an admin account needs both');
-  if (prod && adminPassword && adminPassword.length < 8) throw new Error('ADMIN_PASSWORD needs at least 8 characters');
   const proxy = str(env, 'TRUST_PROXY')?.toLowerCase();
   const hops = proxy && /^\d+$/.test(proxy) ? num(env, 'TRUST_PROXY', 0, { min: 0, max: 16, int: true })
     : Number(bool(env, 'TRUST_PROXY', false));
@@ -304,8 +303,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotenv?
     redisUrl: str(env, 'REDIS_URL'),
     jwtSecret: secret,
     jwtTtlSeconds: num(env, 'JWT_TTL_SECONDS', 7 * 24 * 3600, { min: 1, int: true }),
-    adminEmail: adminEmail ?? (prod ? undefined : 'admin@krikbuzz.live'),
-    adminPassword: adminPassword ?? (prod ? undefined : 'admin12345'),
+    adminEmail: adminEmail ?? (prod ? undefined : 'admin'),
+    adminPassword: adminPassword ?? (prod ? undefined : 'admin'),
     sim: {
       enabled: bool(env, 'SIM_ENABLED', true),
       matchId: str(env, 'DEMO_MATCH_ID') ?? 'demo',

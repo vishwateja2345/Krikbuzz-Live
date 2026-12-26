@@ -341,7 +341,7 @@ describe('loadConfig', () => {
     expect(c.limits).toMatchObject({ chatLimit: 5, chatWindowMs: 10_000 });
     expect(c.ws).toMatchObject({ pingIntervalMs: 20_000, maxBufferedBytes: 1_000_000, ringSize: 1200, maxReplay: 5000 });
     expect(c.ai.providers).toEqual([]);
-    expect(c.adminEmail).toBe('admin@krikbuzz.live');
+    expect(c.adminEmail).toBe('admin');
   });
 
   it('treats unset, empty and blank variables as "use the default"', () => {
@@ -403,7 +403,7 @@ describe('loadConfig', () => {
     const prod = loadConfig({ NODE_ENV: 'production' }, { dotenv: false });
     expect(prod).toMatchObject({ env: 'production', adminEmail: undefined, adminPassword: undefined, trustProxy: false, logLevel: 'info' });
     const dev = loadConfig({}, { dotenv: false });
-    expect(dev).toMatchObject({ env: 'development', adminEmail: 'admin@krikbuzz.live' });
+    expect(dev).toMatchObject({ env: 'development', adminEmail: 'admin' });
   });
 
   it('in production the admin account needs both ADMIN_EMAIL and ADMIN_PASSWORD, or neither', () => {
@@ -413,10 +413,9 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...prod, ADMIN_EMAIL: 'boss@example.com', ADMIN_PASSWORD: 'a-long-password' }, { dotenv: false })).toMatchObject({ adminEmail: 'boss@example.com', adminPassword: 'a-long-password' });
   });
 
-  it('refuses a too-short admin password in production', () => {
+  it('accepts a plain admin login in production', () => {
     const prod = (extra: Record<string, string>) => loadConfig({ NODE_ENV: 'production', ...extra }, { dotenv: false });
-    expect(() => prod({ ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'short' })).toThrowError(/ADMIN_PASSWORD needs at least 8/);
-    expect(prod({ ADMIN_EMAIL: 'a@b.co', ADMIN_PASSWORD: 'long-enough-1' })).toMatchObject({ adminEmail: 'a@b.co' });
+    expect(prod({ ADMIN_EMAIL: 'admin', ADMIN_PASSWORD: 'admin' })).toMatchObject({ adminEmail: 'admin', adminPassword: 'admin' });
   });
 
   it('derives the database settings from DATABASE_URL', () => {

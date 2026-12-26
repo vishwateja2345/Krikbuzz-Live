@@ -138,9 +138,9 @@ describe('SEC-DEPLOY solid', () => {
 describe('SEC-DEPLOY regressions', () => {
   it('Regression [M]: the compose file must not publish an admin account with a known password on every network interface', () => {
     const compose = read('docker-compose.yml');
-    const knownPassword = /ADMIN_PASSWORD:\s*\$\{ADMIN_PASSWORD:-admin12345\}/.test(compose);
+    const knownPassword = /ADMIN_PASSWORD:\s*\$\{ADMIN_PASSWORD:-admin\}/.test(compose);
     const proxyPort = /^\s+-\s*"([^"]*:)?\$\{PROXY_PORT:-\d+\}:\d+"/m.exec(compose);
     const loopbackOnly = /127\.0\.0\.1:\$\{PROXY_PORT/.test(compose);
-    expect(knownPassword && !!proxyPort && !loopbackOnly, 'ADMIN_PASSWORD defaults to admin12345 and the proxy listens on 0.0.0.0').toBe(false);
+    expect(knownPassword && !!proxyPort && !loopbackOnly, 'ADMIN_PASSWORD defaults to admin and the proxy listens on 0.0.0.0').toBe(false);
   });
 });

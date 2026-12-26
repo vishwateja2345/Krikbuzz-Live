@@ -20,7 +20,7 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 | Variable | Needed? | Notes |
 |---|---|---|
 | `NODE_ENV` | Set `production` | The image, `render.yaml` and `fly.toml` set it. In production there is **no default admin** and `TRUST_PROXY` defaults to false |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. In production the server refuses to start when only one of the two is set; with neither it starts without an admin and logs a warning. Outside production they default to `admin@krikbuzz.live` / `admin12345`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so on Fly only the password is needed; Render generates it |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Both, to have an admin | Creates an admin only for an unused email address at start-up. Existing fans retain their role. In production the server refuses to start when only one of the two is set; with neither it starts without an admin and logs a warning. Outside production they default to `admin` / `admin`. `render.yaml` and `fly.toml` already set `ADMIN_EMAIL`, so on Fly only the password is needed; `render.yaml` sets both |
 | `DATABASE_URL` | Yes for anything shared or durable | Without it: embedded PGlite in `PGLITE_DIR` (`/data/pg` in the image). `sslmode=require` in the URL turns TLS on |
 | `PORT`, `HOST` | Platform-specific | Default 8080 on 0.0.0.0 |
 | `JWT_SECRET` | Optional | Blank: generated once and stored in the database (shared by all instances) |
@@ -34,7 +34,7 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 
 - Never commit them: `.env` and `.env.*` are git-ignored (only `.env.example` is tracked). Locally copy it to `.env`; the server and `docker compose` read it.
 - Render: `render.yaml` lists the secrets with `sync: false`; the dashboard asks for them **when the blueprint is first created** and never stores them in Git. Change them later under the service's Environment tab. Fly: `fly secrets set ...`. Containers and VMs: the platform's secret store or a root-only `EnvironmentFile`.
-- The admin password is only used when the admin account does not exist yet: an existing account's password is **never overwritten**, so changing `ADMIN_PASSWORD` later does nothing. To reset it, delete the row (`DELETE FROM users WHERE email = 'admin@krikbuzz.live'`) and restart, or use a new `ADMIN_EMAIL`.
+- The admin password is only used when the admin account does not exist yet: an existing account's password is **never overwritten**, so changing `ADMIN_PASSWORD` later does nothing. To reset it, delete the row (`DELETE FROM users WHERE email = 'admin'`) and restart, or use a new `ADMIN_EMAIL`.
 - An LLM key is read from the environment only. `npm run ai:smoke` shows which providers are active without printing keys; `/api/ready` shows their health.
 
 ## Hugging Face Spaces (Docker)
@@ -42,7 +42,7 @@ Authoritative list: [`.env.example`](../.env.example) (every variable is read in
 Free, no card, an always-on container while it gets traffic and no 15-minute sleep, which makes it the most forgiving host for a live demo. The free disk is ephemeral: when the Space restarts, the embedded database starts again (the demo match simply begins a new game; fans sign up again). For durable data set `DATABASE_URL` to an external Postgres. Check its free plan against a simulator that writes every 2.5 s: Neon's free compute allowance (100 CU-hours a month, as of Dec 2026) is used up in about 17 days by a database that never idles, so it would be suspended until the next billing period; a Supabase free project stays active while it gets queries but is paused after a week without any.
 
 1. huggingface.co, **New Space**, SDK **Docker** (blank), public. The URL is `https://<user>-<space>.hf.space`.
-2. Space **Settings, Variables and secrets**: secrets `ADMIN_PASSWORD`, `JWT_SECRET` (`openssl rand -hex 32`, keeps logins valid across restarts) and your provider keys (rotate any key that was ever pasted into a chat); variables `ADMIN_EMAIL=admin@krikbuzz.live` and `TRUST_PROXY=1`. The image already sets `NODE_ENV=production` and `PORT=8080`.
+2. Space **Settings, Variables and secrets**: secrets `ADMIN_PASSWORD`, `JWT_SECRET` (`openssl rand -hex 32`, keeps logins valid across restarts) and your provider keys (rotate any key that was ever pasted into a chat); variables `ADMIN_EMAIL=admin` and `TRUST_PROXY=1`. The image already sets `NODE_ENV=production` and `PORT=8080`.
 3. Push the code from a throwaway branch that carries the Space front matter, so the GitHub README stays clean:
 
 ```bash
@@ -61,7 +61,7 @@ git checkout main
 
 1. Push this repository to GitHub.
 2. Render dashboard, **New**, **Blueprint**, pick the repository. It reads `render.yaml`: a Docker web service `krikbuzz-live-2345` (free plan, region Singapore, health check `/api/health`, auto-deploy on commit) and a free Postgres `krikbuzz-db` on the private network (`ipAllowList: []`).
-3. When prompted, enter `GROQ_API_KEY` (the only question). `JWT_SECRET` and `ADMIN_PASSWORD` are generated: read the password under the service's Environment tab. Other providers can be added there later, together with `LLM_PROVIDERS`.
+3. When prompted, enter `GROQ_API_KEY` (the only question). `JWT_SECRET` is generated; the admin login is `admin` / `admin` (public on purpose: that role can only deliver simulated balls). Other providers can be added there later, together with `LLM_PROVIDERS`.
 4. Wait for the first deploy, open the service URL and run the verification below.
 5. Free-tier care: set the GitHub repository variable `LIVE_URL` (Settings, Secrets and variables, Actions, Variables) to the service URL so [`keepalive.yml`](../.github/workflows/keepalive.yml) pings `/api/health` every 5 minutes. GitHub may delay scheduled runs and disables them in a public repository after 60 days of inactivity. Recreate or upgrade the free Postgres before it expires (30 days, then a 14-day grace period).
 6. A second web instance needs Redis: uncomment the `REDIS_URL` entry and the `keyvalue` service in `render.yaml`.

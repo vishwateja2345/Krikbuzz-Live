@@ -27,6 +27,7 @@ export type AuthSubmit = (mode: AuthMode, values: AuthValues, signal: AbortSigna
 
 const FIELD_ORDER: FieldName[] = ['name', 'email', 'password'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LOGIN_NAME_RE = /^[^\s@]+$/;
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -37,6 +38,8 @@ export function validateField(mode: AuthMode, field: FieldName, value: string): 
       return mode === 'signup' && (n < 1 || n > 50) ? 'Enter your name (1-50 characters)' : null;
     }
     case 'email':
+      // The admin account may have a plain login name; new accounts always need an address.
+      if (mode === 'login' && LOGIN_NAME_RE.test(value.trim())) return null;
       return EMAIL_RE.test(value.trim()) ? null : 'Enter a valid email address';
     case 'password':
       // Only sign-up enforces the length: an existing account may predate the rule.

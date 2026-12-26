@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ModerationService, type ModerationVerdict } from '../../src/server/ai/moderation';
 import type { Config } from '../../src/server/config';
 import type { Db } from '../../src/server/db';

@@ -108,7 +108,7 @@ describe('SEC-AUTH regressions', () => {
   it('Regression [M]: a config without NODE_ENV must not publish a well-known admin password on all interfaces', () => {
     const cfg = loadConfig({}, { dotenv: false });
     const loopbackOnly = ['127.0.0.1', 'localhost', '::1'].includes(cfg.host);
-    expect(!loopbackOnly && cfg.adminPassword === 'admin12345', `host=${cfg.host} admin=${cfg.adminEmail}/${cfg.adminPassword}`).toBe(false);
+    expect(!loopbackOnly && cfg.adminPassword === 'admin', `host=${cfg.host} admin=${cfg.adminEmail}/${cfg.adminPassword}`).toBe(false);
   });
 
   it('Regression [M]: ADMIN_EMAIL registered by a stranger before the operator configured it must not become admin', async () => {

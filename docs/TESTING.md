@@ -84,7 +84,7 @@ The test config builds its own `Config` (`NODE_ENV=test`, no `.env` read), so a 
 ## Against a deployed URL
 
 ```bash
-BASE_URL=https://<URL> ADMIN_EMAIL=admin@krikbuzz.live ADMIN_PASSWORD='...' npm run test:contract
+BASE_URL=https://<URL> ADMIN_EMAIL=admin ADMIN_PASSWORD=admin npm run test:contract
 node scripts/smoke.mjs https://<URL>                    # quick: 19 checks in a few seconds
 npm run loadtest -- --url https://<URL> --clients 200 --duration 120 --churn 0.2
 ```
