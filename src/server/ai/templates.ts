@@ -1,5 +1,5 @@
 import type { Ball } from '../../shared/types';
-import { dismissalKindLabel, surname } from '../../shared/cricket';
+import { surname } from '../../shared/cricket';
 import { fnv1a } from '../sim/rng';
 
 export type BallLike = Omit<Ball, 'type' | 'matchId' | 'ts' | 'commentary' | 'commentarySource'>;
@@ -13,10 +13,27 @@ export interface CommentaryContext {
   outBalls?: number;
   /** Set when the striker crossed 50 or 100 on this delivery. */
   milestone?: 50 | 100 | null;
+  /** Lets the LLM path state balls left in a chase. The instant template does not need it. */
+  oversPerInnings?: number;
 }
 
 const pick = <T>(items: readonly T[], seq: number, salt = 0): T => items[fnv1a(`${seq}:${salt}`) % items.length]!;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const withArticle = (phrase: string) => `${/^[aeiou]/i.test(phrase) ? 'an' : 'a'} ${phrase}`;
+
+const LENGTH_NOUN: Record<string, string> = {
+  'full length': 'a full-length ball',
+  'good length': 'a good-length ball',
+  'good length ball': 'a good-length ball',
+  'short of a length': 'a short-of-a-length ball',
+  'back of a length': 'a back-of-a-length ball',
+};
+
+/** "a yorker", "a good-length ball": the delivery as a noun phrase. */
+function deliveryNoun(delivery: string | null): string {
+  if (!delivery) return 'a delivery';
+  return LENGTH_NOUN[delivery] ?? withArticle(delivery);
+}
 
 /**
  * Deterministic, instant commentary built only from the ball's own fields. It is what every fan sees
@@ -28,6 +45,7 @@ export function templateCommentary(b: BallLike, ctx: CommentaryContext): string 
   const shot = b.shot ?? 'plays it';
   const dir = b.direction ? ` ${b.direction}` : '';
   const delivery = b.delivery ?? 'delivery';
+  const shotNoun = withArticle(b.shot ?? 'shot');
   const s = b.seq;
   let line: string;
 
@@ -41,7 +59,7 @@ export function templateCommentary(b: BallLike, ctx: CommentaryContext): string 
       case 'bowled':
         line = pick([
           `BOWLED! ${bowler} sends the stumps flying and ${out} is gone for ${tally}. ${score}`,
-          `Timber! ${bowler} beats ${out} with a ${delivery} and hits the stumps. ${out} departs for ${tally}. ${score}`,
+          `Timber! ${bowler} beats ${out} with ${deliveryNoun(b.delivery)} and hits the stumps. ${out} departs for ${tally}. ${score}`,
         ], s);
         break;
       case 'caught':
@@ -81,15 +99,15 @@ export function templateCommentary(b: BallLike, ctx: CommentaryContext): string 
     line = `${plural(b.extras, 'leg bye')} off the pads.`;
   } else if (b.isSix) {
     line = pick([
-      `SIX! ${batter} ${shot}${dir}, huge hit off ${bowler}.`,
-      `Maximum! ${batter} ${shot}${dir} and it sails into the stands.`,
-      `${batter} goes big, ${shot}${dir}. SIX!`,
+      `SIX! ${batter} with ${shotNoun}${dir}, huge hit off ${bowler}.`,
+      `Maximum! ${batter} with ${shotNoun}${dir} and it sails into the stands.`,
+      `${batter} goes big with ${shotNoun}${dir}. SIX!`,
     ], s);
   } else if (b.isFour) {
     line = pick([
-      `FOUR! ${batter} ${shot}${dir}.`,
-      `${bowler} drops it ${b.delivery ?? 'there'} and ${batter} punishes it: ${shot}${dir} for four.`,
-      `Boundary! ${batter} ${shot}${dir}, no chance for the fielder.`,
+      `FOUR! ${batter} with ${shotNoun}${dir}.`,
+      `${bowler} bowls ${deliveryNoun(b.delivery)} and ${batter} punishes it with ${shotNoun}${dir} for four.`,
+      `Boundary! ${batter} with ${shotNoun}${dir}, no chance for the fielder.`,
     ], s);
   } else if (b.runs === 0) {
     line = pick([
@@ -104,6 +122,8 @@ export function templateCommentary(b: BallLike, ctx: CommentaryContext): string 
     ], s);
   }
 
+  if (b.wicket && b.extraType === 'wide') line = `Off a wide: ${line}`;
+  if (b.wicket && b.extraType === 'noball') line = `Off a no-ball: ${line}`;
   if (b.freeHit && !b.wicket && b.legal) line = `Free hit! ${line}`;
   if (ctx.milestone === 50) line += ` ${batter} reaches fifty.`;
   if (ctx.milestone === 100) line += ` ${batter} reaches a hundred.`;
@@ -117,40 +137,40 @@ export function templateCommentary(b: BallLike, ctx: CommentaryContext): string 
   return line;
 }
 
-/** Plain facts used by validators: which numbers and names a line about this ball may contain. */
+/** Every number a line about this ball may contain: what the LLM is shown plus trivial arithmetic on it. */
 export function allowedNumbers(b: BallLike, ctx?: CommentaryContext): Set<string> {
   const n = new Set<string>();
   const add = (x: number | string | null | undefined) => {
-    if (x === null || x === undefined) return;
+    if (x === null || x === undefined || x === '') return;
     n.add(String(x));
   };
   add(b.runs);
   add(b.extras);
   add(b.total);
+  if (b.extras > 1) add(b.extras - 1);
   add(b.over);
-  add(b.ball);
   add(b.over + 1);
-  add(b.ball - 1);
+  add(b.ball);
   add(`${b.over}.${b.ball}`);
   add(b.score.runs);
   add(b.score.wickets);
-  add(b.score.legalBalls);
   add(b.score.overs);
-  add(b.innings);
-  add(b.target);
-  add(b.extras > 1 ? b.extras - 1 : null);
-  add(b.runs > 0 ? b.runs : null);
-  if (b.target != null) {
-    add(b.target - b.score.runs);
-  }
-  add(ctx?.batterRuns);
-  add(ctx?.batterBalls);
-  add(ctx?.outRuns);
-  add(ctx?.outBalls);
-  if (ctx?.milestone) add(ctx.milestone);
-  if (b.wicket) add(10 - b.score.wickets);
   add(Math.floor(b.score.legalBalls / 6));
-  add(b.score.legalBalls % 6);
-  void dismissalKindLabel;
+  add(10 - b.score.wickets);
+  add(b.innings);
+  if (b.target != null) {
+    add(b.target);
+    add(Math.max(b.target - b.score.runs, 0));
+    if (ctx?.oversPerInnings) add(Math.max(ctx.oversPerInnings * 6 - b.score.legalBalls, 0));
+  }
+  if (b.inningsEnd && b.innings === 1) add(b.score.runs + 1);
+  if (b.result) for (const m of b.result.match(/\d+/g) ?? []) add(m);
+  if (ctx) {
+    add(ctx.batterRuns);
+    add(ctx.batterBalls);
+    add(ctx.outRuns);
+    add(ctx.outBalls);
+    if (ctx.milestone) add(ctx.milestone);
+  }
   return n;
 }
