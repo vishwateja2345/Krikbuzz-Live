@@ -2,6 +2,47 @@
 
 The [detailed design](docs/ARCHITECTURE.md) covers the schema, sequence diagrams, failure handling and scaling. The [API contract](docs/API.md) lists the wire formats.
 
+## Diagram
+
+```mermaid
+flowchart LR
+  B[Browser: React PWA] -- REST /api --> A[Fastify server]
+  B <-- WebSocket /ws --> H[Hub: ring buffer and replay]
+  S[Simulator] --> M[Match service]
+  A --> M
+  A --> X[Chat, predictions, Ask]
+  M --> D[(PostgreSQL)]
+  X --> D
+  M --> P{{Redis pub/sub, or in-process bus}}
+  X --> P
+  P --> H
+  M -. after commit .-> W[Commentary worker]
+  W --> L[LLM provider]
+  X --> L
+  W --> P
+```
+
+## Data model
+
+| Table | Holds | Key rule |
+|---|---|---|
+| `users` | Email, password hash, role | Unique on lower-case email |
+| `matches`, `games` | Live state, last `seq`; one row per innings pair played | The match row is locked while a ball is written |
+| `balls` | Every delivery and its commentary line | `(match, seq)` is unique and gap-free |
+| `predictions` | A fan's pick for an over, status and points | One per fan per over |
+| `leaderboard` | Points, exact and near counts per fan | Updated in the same transaction that settles an over |
+| `chat_messages`, `moderation_events` | Accepted messages; blocked attempts | Blocked text is never broadcast |
+| `innings_summaries` | Summary and 3 highlights | One per innings |
+| `push_subscriptions`, `app_settings` | Browser push endpoints; generated secrets | |
+
+## Trade-offs
+
+- **Replay from `seq` over a message broker:** simple and testable, but one hot row per match limits write rate.
+- **Redis is optional:** the database repairs lost messages; without Redis, other instances lag by a few seconds.
+- **Facts come from code, wording from the LLM:** answers cannot invent numbers, at the cost of plainer text.
+- **Every instance runs the simulator:** no leader election, but each one makes a small transaction per ball.
+- **Simulated match:** reproducible and always live, but not real cricket data.
+
 ## Follow a delivery
 
 1. Each server runs a simulator. A database transaction serializes updates to the match, claims the next slot, stores the numbered ball and settles any completed over.

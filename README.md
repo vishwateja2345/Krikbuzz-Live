@@ -6,8 +6,14 @@ Follow a simulated T20, predict the next over and check the leaderboard as soon 
 
 ![Krikbuzz Live showing Hyderabad chasing 184, the runs chart and the prediction window](docs/screenshots/desktop.png)
 
+- **Live app:** [krikbuzz-live-2345.onrender.com](https://krikbuzz-live-2345.onrender.com) serves the website, `/api` and `/ws`. The [Vercel copy](https://krikbuzz-live-phi-rouge.vercel.app) is the website only and talks to the same backend. The free host can take about a minute to wake up.
 - **Local demo** at [localhost:8080](http://localhost:8080) after the production build. The simulated match `demo` delivers a ball every 2.5 seconds.
-- **Admin access** requires server configuration in production. Share credentials privately. Fans can sign up in the app.
+
+| Test login (live app) | Email | Password | Can do |
+|---|---|---|---|
+| Admin | `admin` | `admin` | Everything a fan can, plus `POST /api/matches/:id/simulate` |
+| Fan | `fan@krikbuzz.live` | `fan12345` | Predict, chat, ask (or sign up with any address) |
+
 - **Walkthrough prep:** [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) answers reconnect replay, "how do you stop the AI inventing stats" and "what breaks at 100,000 fans".
 
 ## Quickstart (about 60 seconds, no database, no keys)
@@ -139,7 +145,21 @@ No key is required: commentary falls back to templates, Ask to template answers,
 | Seeded deterministic simulator | Reproducible, any instance can produce the next ball | Fictional teams, not real data |
 | No ORM, parameterised SQL | Control over locks and set-based scoring | More SQL to maintain |
 
+## AI usage log
+
+AI coding tools were used heavily in building this project.
+
+| Tool | Used for |
+|---|---|
+| Claude Code (Anthropic) | Writing and refactoring server, web and test code; debugging; reviewing and merging the work of other agents; deployment set-up; documentation |
+| GitHub Copilot CLI agents | Requirement audit, player-role checks in the commentary validator, leaderboard rank and viewer-count scaling, the Playwright browser suite |
+
+Changes were checked with typecheck, the automated suites (unit, integration, contract, security, cluster, browser) and `scripts/smoke.mjs` against the running app. AI inside the product (commentary, Ask, moderation, summaries) is described in [docs/AI.md](docs/AI.md).
+
 ## Status and limitations
+
+**Feature status:** M1 to M7, G1 and G2 are complete. The bonuses (push, offline PWA, voice Ask) are built and tested in code; push delivery and voice were not verified on a physical phone. The live app runs one instance without Redis; the two-instance set-up runs with Docker Compose and in CI.
+
 
 Local checks passed with PostgreSQL and Redis, including two app instances, plus 19/19 API smoke checks. A 50-client loopback run delivered all 14 balls to every client across 20 reconnects. The maximum arrival spread was 1.74 ms. Repeat the load test on the public host to measure deployment latency.
 
