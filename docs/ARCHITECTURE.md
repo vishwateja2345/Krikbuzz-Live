@@ -106,7 +106,7 @@ Over processing ([`services/overs.ts`](../src/server/services/overs.ts)): on the
 
 ## 4. Realtime and reconnect
 
-[`Hub`](../src/server/realtime/hub.ts) keeps, per match, a ring buffer of the newest `WS_RING_SIZE` (1200) balls, the connected clients and a cached snapshot. Frames of type `ball` are strictly ordered per client: in live mode (and when draining the queue after a replay) a ball is sent only if `seq == client.lastSeq + 1`; a replay sends the contiguous range read from the ring or the database.
+[`Hub`](../src/server/realtime/hub.ts) keeps, per match, a ring buffer of the newest `WS_RING_SIZE` (1200) balls (never more than the last `RETAIN_GAMES` games, as in the database), the connected clients and a cached snapshot. Frames of type `ball` are strictly ordered per client: in live mode (and when draining the queue after a replay) a ball is sent only if `seq == client.lastSeq + 1`; a replay sends the contiguous range read from the ring or the database.
 
 ```mermaid
 sequenceDiagram
@@ -168,9 +168,9 @@ One prediction per fan per over is enforced by the unique constraint with `INSER
 
 | Key | Default | Notes |
 |---|---|---|
-| `auth-ip:<ip>` | 20 / 60 s | sign-up and login |
+| `auth-ip:<ip>` | 120 / 60 s | sign-up and login |
 | `login-fail:<email>` | 10 / 5 min | slot handed back on success |
-| `chat:<user>:<match>` | 5 / 10 s | counts **accepted** messages; handed back when moderation blocks or the insert fails |
+| `chat:<user>` | 5 / 10 s | counts **accepted** messages; handed back when moderation blocks or the insert fails |
 | `chat-attempt:<user>` | 20 / 10 s | caps blocked attempts too (LLM cost guard) |
 | `predict:<user>` | 30 / 10 s | |
 | `ask:<user or ip>` | 12 / 60 s | |
@@ -181,7 +181,7 @@ One prediction per fan per over is enforced by the unique constraint with `INSER
 | Cache | Where | Lifetime |
 |---|---|---|
 | Newest 1200 balls per match | `Hub` ring | Rolling; serves replay and snapshots with no DB read |
-| Snapshot JSON | `Hub.snapshot` | Rebuilt only when the ring `version` changes (each ball or commentary upgrade) |
+| Snapshot JSON | `Hub.snapshot` | Rebuilt only when the ring `version` changes (each ball, commentary upgrade, innings summary or status event) |
 | Serialised ball frames | `frameCache` in `hub.ts` (`WeakMap<Ball, string>`) | As long as the ball object is alive; dropped on a commentary upgrade |
 | Replay reads in flight | `MatchRuntime.reads` | Only while the query runs: identical `(since, limit)` reads share it |
 | Leaderboard top-N | `PredictionService.lbCache` | 750 ms, dropped when an over is scored |

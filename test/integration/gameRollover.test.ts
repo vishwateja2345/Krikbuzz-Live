@@ -19,6 +19,8 @@ describe('the demo match with one-over innings', () => {
       },
       { timeoutMs: 30_000, intervalMs: 100, what: 'five finished games' },
     );
+    // The row is written before the frame is sent: the client may still be one ball behind.
+    await pollUntil(() => history.balls.some((b) => b.game === 5 && b.matchEnd), { timeoutMs: 5_000, intervalMs: 10, what: 'the last ball of game 5' });
   }, 60_000);
 
   afterAll(async () => {
@@ -89,9 +91,8 @@ describe('the demo match with one-over innings', () => {
     }
   });
 
-  // Known gap, reported with a patch: the hub keeps WS_RING_SIZE balls in memory, so the balls API still serves games the database
-  // pruned (docs/API.md says only the last RETAIN_GAMES games are kept). Turn this into a plain it() once the ring is pruned too.
-  it.fails('serves only the retained games from the balls API', async () => {
+  // The hub's memory forgets a game when the database does, so the balls API never serves more than RETAIN_GAMES games.
+  it('serves only the retained games from the balls API', async () => {
     const page = await fetchBalls(srv, 0);
     expect(new Set(page.balls.map((b) => b.game)).size).toBeLessThanOrEqual(2);
   });

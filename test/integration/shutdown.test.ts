@@ -102,7 +102,6 @@ describe('in-process shutdown', () => {
 
 describe('the real process', () => {
   const repo = fileURLToPath(new URL('../..', import.meta.url));
-  const PORT = 5421;
 
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     it(`exits with code 0 within seconds of ${signal} while WebSocket clients are connected, and tells them to go away`, async () => {
@@ -113,9 +112,9 @@ describe('the real process', () => {
           PATH: process.env.PATH ?? '',
           HOME: process.env.HOME ?? '',
           NODE_ENV: 'test',
-          PORT: String(PORT),
+          PORT: '0',
           HOST: '127.0.0.1',
-          LOG_LEVEL: 'silent',
+          LOG_LEVEL: 'info',
           SIM_INTERVAL_MS: '80',
           DATABASE_URL: '',
           REDIS_URL: '',
@@ -131,10 +130,16 @@ describe('the real process', () => {
       child.stdout.on('data', (d: Buffer) => (output += d.toString()));
       child.stderr.on('data', (d: Buffer) => (output += d.toString()));
       const exited = new Promise<{ code: number | null; signal: string | null; at: number }>((resolve) => child.on('exit', (code, sig) => resolve({ code, signal: sig, at: Date.now() })));
-      const base = `http://127.0.0.1:${PORT}`;
       try {
-        await pollUntil(async () => fetch(`${base}/api/health`).then((r) => r.ok, () => false), { timeoutMs: 45_000, intervalMs: 200, what: `the server on port ${PORT}\n${output}` });
-        const clients = await WsClient.connectMany(`ws://127.0.0.1:${PORT}`, 5, { matchId: 'demo' });
+        // Read the kernel-assigned port from the child. Parallel test runs cannot share a listener.
+        let port = 0;
+        await pollUntil(async () => {
+          const ready = output.split('\n').find(line => line.includes('Krikbuzz Live is up') && line.endsWith('}'));
+          if (!ready) return false;
+          port = JSON.parse(ready).port;
+          return fetch(`http://127.0.0.1:${port}/api/health`).then(r => r.ok, () => false);
+        }, { timeoutMs: 45_000, intervalMs: 200, what: 'child server readiness' });
+        const clients = await WsClient.connectMany(`ws://127.0.0.1:${port}`, 5, { matchId: 'demo' });
         await Promise.all(clients.map((c) => c.waitForBalls(1, 5000)));
         const sentAt = Date.now();
         child.kill(signal);

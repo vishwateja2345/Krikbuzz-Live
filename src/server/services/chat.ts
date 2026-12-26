@@ -63,7 +63,7 @@ export class ChatService {
     const attempt = await this.limiter.acquire(`chat-attempt:${user.id}`, this.cfg.limits.chatLimit * 4, this.cfg.limits.chatWindowMs);
     if (!attempt.ok) throw tooMany('You are sending messages too quickly', attempt.retryAfterMs);
 
-    const key = `chat:${user.id}:${matchId}`;
+    const key = `chat:${user.id}`;
     const slot = await this.limiter.acquire(key, this.cfg.limits.chatLimit, this.cfg.limits.chatWindowMs);
     if (!slot.ok) {
       throw tooMany(

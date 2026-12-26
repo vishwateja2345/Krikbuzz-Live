@@ -178,6 +178,10 @@ export class Hub {
       else ring.splice(i + 1, 0, b);
     }
     if (ring.length > this.cfg.ws.ringSize) ring.splice(0, ring.length - this.cfg.ws.ringSize);
+    // Memory forgets old games when the database does, so every read path serves the same history.
+    const keepFrom = b.game - (this.cfg.retainGames - 1);
+    const stale = ring.findIndex((x) => x.game >= keepFrom);
+    if (stale > 0) ring.splice(0, stale);
     if (b.seq > rt.lastSeq) rt.lastSeq = b.seq;
     rt.version++;
   }
@@ -265,6 +269,8 @@ export class Hub {
         rt.version++;
       }
     }
+    // The snapshot carries the summaries and the match status as well as the balls.
+    if (f.type === 'innings_summary' || f.type === 'status') rt.version++;
     const frame = JSON.stringify(f);
     if (env.u) {
       const set = rt.byUser.get(env.u);

@@ -32,7 +32,7 @@ Data responses carry `Cache-Control: no-store` (`/api/health`, `/api/ready` and 
 `user` is `{ id, email, name, role: "fan" | "admin", createdAt }`. `name` defaults to the part of the e-mail before `@` and goes through the same rule-based abuse filter as chat.
 The token is an HS256 JWT (`sub` = user id) valid for `JWT_TTL_SECONDS` (default 7 days).
 **Roles are enforced on the server**: the role is looked up from the database (cached for up to 10 s per instance), never trusted from the token, and a `role` field in the signup body is ignored. Fans get `403 admin_only` on admin routes.
-Throttling: 20 sign-up/login requests per minute per IP, and 10 failed logins per 5 minutes per e-mail.
+Throttling: 120 sign-up/login requests per minute per IP, and 10 failed logins per 5 minutes per e-mail.
 
 ## Matches (M2)
 
@@ -76,7 +76,7 @@ Errors: `400 empty_message | message_too_long | invalid_text`, **`422 blocked_by
 
 ## Ask the match (M6b)
 
-`POST /api/matches/:id/ask` `{ "question": "who is the top scorer?" }` (auth optional; 12 questions per minute per user or IP) ->
+`POST /api/matches/:id/ask` `{ "question": "who is the top scorer?" }` (auth optional; 60 questions per minute per user or IP) ->
 `200 AskResponse`: `{ answer, intent, refused, grounded, asOfSeq, plannedBy: "rules" | "llm" | "none", phrasedBy: "template" | "llm", facts }`.
 Numbers in `answer` come from aggregates over the stored balls of the current game, never from the model; `facts` is the structured data they were computed from; `asOfSeq` is the last ball the answer includes.
 Questions the data cannot answer (future, other matches, career stats, opinions, unknown players, prompt injection) get a normal `200` with `refused: true`, `intent: "unanswerable"` and no digits in the text.
@@ -84,7 +84,7 @@ Errors: `400 invalid_question` (not a string, empty, or over 300 characters), `4
 
 ## Catch me up
 
-`GET /api/matches/:id/catchup` (public, `Cache-Control: no-store`; shares the Ask limit: 12 per minute per user or IP) ->
+`GET /api/matches/:id/catchup` (public, `Cache-Control: no-store`; shares the Ask limit: 60 per minute per user or IP) ->
 `200 CatchUpDTO`: `{ game, innings, fromOver, toOver, battingTeam, score, headline, points: string[3], source: "llm" | "template", lastSeq }`.
 It covers up to the last 5 closed overs of the current innings (all closed overs when fewer). Over numbers count from 1; `score` is the score at the end of `toOver`; `lastSeq` is the last ball of `toOver`. When no over has closed yet (or there is no ball), `points` is `[]`, `fromOver`/`toOver` are 0 and `source` is `template`.
 Errors: `404`, `429`. Details: [AI.md](AI.md#catch-me-up).
