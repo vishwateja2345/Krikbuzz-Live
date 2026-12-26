@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { LeaderboardEntry } from '../../../shared/types';
-import { api } from '../../api/http';
+import { api } from '../../client/http';
 import { useAuth } from '../../auth/context';
 import { useLive } from '../../live/context';
 import { PanelEmpty, PanelError, PanelLoading } from '../shared/PanelStates';
@@ -55,6 +55,7 @@ export default function LeaderboardPanel() {
   const rows = board.data?.leaderboard ?? [];
   const me = user ? (rows.find((r) => r.userId === user.id) ?? board.data?.me ?? null) : null;
   const pinned = me && !rows.some((r) => r.userId === me.userId) ? me : null;
+  const shown = rows.length + (pinned ? 1 : 0);
 
   return (
     <section className="card lb" aria-labelledby={headingId}>
@@ -72,7 +73,7 @@ export default function LeaderboardPanel() {
           <div className="scroll-x">
             <table className="table table--compact lb__table">
               <caption className="sr-only">
-                Prediction leaderboard, top {rows.length} fans{me ? '. Your row is highlighted.' : ''}
+                {`Prediction leaderboard, ${shown === 1 ? '1 fan' : `top ${shown} fans`}${me ? '. Your row is highlighted.' : ''}`}
               </caption>
               <thead>
                 <tr>

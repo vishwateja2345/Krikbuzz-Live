@@ -16,7 +16,7 @@ const signupBody = z.object({
 });
 
 const loginBody = z.object({
-  email: z.string().trim().min(1).max(254).transform((s) => s.toLowerCase()),
+  email: z.string().trim().min(1).max(254).regex(/^[^\0]*$/).transform((s) => s.toLowerCase()),
   password: z.string().min(1).max(128),
 });
 

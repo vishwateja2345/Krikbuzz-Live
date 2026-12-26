@@ -3,7 +3,7 @@ import { createElement as h } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ball, ServerEvent } from '../../../shared/types';
-import { api, ApiError, onTokenChange } from '../../api/http';
+import { api, ApiError, onTokenChange } from '../../client/http';
 import { loadSnapshot, saveSnapshot, type StoredSnapshot } from '../../pwa/snapshotStore';
 import { makeBall, makeMatch, T0 } from '../../lib/__tests__/fixtures';
 import { resetServerClock, serverNow } from '../../lib/serverClock';
@@ -11,7 +11,7 @@ import { useLive, type LiveApi } from '../context';
 import { LiveProvider, matchIdFromLocation } from '../LiveProvider';
 import type { SnapshotResponse } from '../reducer';
 
-vi.mock('../../api/http', () => {
+vi.mock('../../client/http', () => {
   class ApiError extends Error {
     constructor(
       readonly status: number,
@@ -194,6 +194,76 @@ describe('LiveProvider loading', () => {
     snap.resolve(snapshotOf(1));
     await flush();
     expect(live.loading).toBe(false);
+  });
+
+  it('keeps retrying a failed first load with a growing delay and recovers by itself', async () => {
+    let calls = 0;
+    routes({
+      '/snapshot': async () => {
+        calls += 1;
+        if (calls <= 2) throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
+        return snapshotOf(3);
+      },
+    });
+    await mount();
+    expect(calls).toBe(1);
+    expect(live.error).toBe('Cannot reach the server. Check your connection.');
+    expect(live.connection).toBe('reconnecting');
+
+    await flush(1900);
+    expect(calls).toBe(1);
+    await flush(200);
+    expect(calls).toBe(2);
+    // the error stays on screen between attempts instead of flashing the skeleton
+    expect(live.error).not.toBeNull();
+    expect(live.loading).toBe(false);
+
+    await flush(3800);
+    expect(calls).toBe(2);
+    await flush(200);
+    expect(calls).toBe(3);
+    expect(live.error).toBeNull();
+    expect(live.match).not.toBeNull();
+    expect(live.lastSeq).toBe(3);
+    expect(FakeWS.all).toHaveLength(1);
+
+    await flush(60_000);
+    expect(calls).toBe(3);
+  });
+
+  it('does not retry an unknown match and reports the connection as offline', async () => {
+    let calls = 0;
+    routes({
+      '/snapshot': async () => {
+        calls += 1;
+        throw new ApiError(404, 'match_not_found', 'Match nope not found');
+      },
+    });
+    await mount('nope');
+    expect(live.error).toBe('Match nope not found');
+    expect(live.connection).toBe('offline');
+    await flush(60_000);
+    expect(calls).toBe(1);
+  });
+
+  it('refreshes the snapshot when the socket goes live while the cached copy is still on screen', async () => {
+    mockedLoad.mockResolvedValue({ matchId: 'demo', savedAt: T0, match: makeMatch(), balls: [ballAt(1), ballAt(2)], lastSeq: 2 });
+    let healthy = false;
+    routes({
+      '/snapshot': async () => {
+        if (!healthy) throw new ApiError(0, 'network_error', 'offline');
+        return snapshotOf(9);
+      },
+    });
+    await mount();
+    expect(live.stale).toBe(true);
+    expect(lastWs().url).toContain('since=2');
+
+    healthy = true;
+    act(() => lastWs().open());
+    await flush(20);
+    expect(live.stale).toBe(false);
+    expect(live.lastSeq).toBe(9);
   });
 
   it('keeps the cached scoreboard without an error when the network is down, and still tries to go live', async () => {

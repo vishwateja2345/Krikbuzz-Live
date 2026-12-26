@@ -35,17 +35,17 @@ export function backoffDelay(attempt: number, random: () => number = Math.random
 }
 
 /** Path + query for the live socket. `since` is always sent so the server replays whatever we missed. */
-export function livePath(args: { matchId: string; since: number; token: string | null }): string {
+export function livePath(args: { matchId: string; since: number }): string {
   const q = [`matchId=${encodeURIComponent(args.matchId)}`, `since=${Math.max(0, Math.trunc(args.since))}`];
-  if (args.token) q.push(`token=${encodeURIComponent(args.token)}`);
   return `/ws?${q.join('&')}`;
 }
 
 type Frame = ServerEvent | { type: 'pong'; t?: number };
 
 export interface LiveSocketOptions {
-  /** Called for every connection attempt so the URL carries the freshest `since` and token. */
+  /** Called for every connection attempt so the URL carries the freshest `since` value. */
   buildUrl(): string;
+  getToken?(): string | null;
   onFrame(frame: ServerEvent): void;
   onState(state: ConnectionState): void;
   /** The watchdog only applies while this returns true (the match is ticking on its own). */
@@ -166,7 +166,9 @@ export class LiveSocket {
     let ws: WebSocketLike;
     try {
       const url = this.opts.buildUrl();
-      ws = this.opts.createSocket ? this.opts.createSocket(url) : (new WebSocket(url) as unknown as WebSocketLike);
+      const token = this.opts.getToken?.();
+      const protocols = token ? ['krikbuzz.v1', `bearer.${token}`] : [];
+      ws = this.opts.createSocket ? this.opts.createSocket(url) : (new WebSocket(url, protocols) as unknown as WebSocketLike);
     } catch {
       this.scheduleRetry();
       return;

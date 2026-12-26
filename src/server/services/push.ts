@@ -127,7 +127,9 @@ function checkEndpoint(raw: unknown): string {
     throw invalidSubscription('endpoint is not a valid URL');
   }
   const host = url.hostname;
-  const publicHost = host.includes('.') && isIP(host) === 0 && !INTERNAL_HOST.test(host);
+  const service = host.replace(/\.$/, '');
+  const publicHost = (['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com'].includes(service)
+    || service.endsWith('.notify.windows.com') || service.endsWith('.push.apple.com')) && isIP(host) === 0 && !INTERNAL_HOST.test(host);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !publicHost) {
     throw invalidSubscription('endpoint must be an https URL on a public host');
   }

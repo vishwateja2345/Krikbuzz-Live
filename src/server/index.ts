@@ -1,18 +1,13 @@
 import { loadConfig } from './config';
-import { createContext } from './context';
-import { buildApp } from './http/app';
-import { attachWebSocket } from './http/ws';
+import { startServer } from './http/server';
 import { createLogger } from './logger';
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
   const log = createLogger(cfg.logLevel, cfg.instanceId);
-  const ctx = await createContext(cfg, log);
-  const app = await buildApp(ctx);
-  attachWebSocket(app.server, ctx);
-  await app.listen({ port: cfg.port, host: cfg.host });
-  await ctx.startBackground();
-  log.info({ port: cfg.port, env: cfg.env, demoMatch: cfg.sim.enabled ? cfg.sim.matchId : null, ai: ctx.llm.stats().map((p) => p.id) }, 'Krikbuzz Live is up');
+  const server = await startServer(cfg, log);
+  const { ctx } = server;
+  log.info({ port: server.port, env: cfg.env, demoMatch: cfg.sim.enabled ? cfg.sim.matchId : null, ai: ctx.llm.stats().map((p) => p.id) }, 'Krikbuzz Live is up');
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -22,8 +17,7 @@ async function main(): Promise<void> {
     const force = setTimeout(() => process.exit(1), 10_000);
     force.unref();
     try {
-      await app.close();
-      await ctx.close();
+      await server.close();
     } catch (err) {
       log.error({ err: (err as Error).message }, 'error during shutdown');
     }

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import type { ChatMessageDTO } from '../../../../shared/types';
 import { makeUser, mockFetch, renderApp } from '../../shared/__tests__/testkit';
+import { toasts } from '../../../state/toasts';
 import ChatPanel from '../ChatPanel';
 
 const GET_CHAT = 'GET /api/matches/demo/chat';
@@ -189,6 +190,20 @@ describe('ChatPanel', () => {
     await user.type(textbox(), 'hello{Enter}');
     expect((await screen.findByRole('alert')).textContent).toBe('Message is too long (max 280 characters)');
     expect(textbox().value).toBe('hello');
+  });
+
+  it('says why when the stored session turns out to be expired (a toast, because the form is replaced by "Sign in to chat")', async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      [GET_CHAT]: { body: { messages: [] } },
+      [POST_CHAT]: { status: 401, body: { error: 'unauthorized', message: 'Sign in first' } },
+    });
+    renderApp(<ChatPanel />, { auth: { user: fan } });
+    await screen.findByRole('log');
+
+    await user.type(textbox(), 'hello{Enter}');
+    await waitFor(() => expect(toasts.getSnapshot().map((t) => t.text)).toContain('Your session expired. Sign in again to keep chatting.'));
+    act(() => toasts.clear());
   });
 
   it('explains an unreachable server', async () => {

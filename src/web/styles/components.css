@@ -643,6 +643,27 @@ select.input {
   text-transform: uppercase;
 }
 
+/* Hints that the menu holds an install option, without adding another header button. */
+.popover__dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.popover__install {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
 .switch {
   position: relative;
   display: grid;
@@ -1084,6 +1105,7 @@ select.input {
 .situation__wicket {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   min-height: 2.9em;
   min-width: 0;
 }

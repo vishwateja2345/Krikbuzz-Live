@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ApiError } from '../api/http';
+import { ApiError } from '../client/http';
 import { CloseIcon, EyeIcon, EyeOffIcon } from '../features/shared/icons';
 import { LiveRegion } from '../features/shared/PanelStates';
 import { useCountdownSeconds } from '../features/shared/useCountdown';
@@ -184,7 +184,9 @@ export function AuthDialog({ reason, onSubmit, onClose }: AuthDialogProps) {
   useEffect(() => {
     fieldRefs.current.email?.focus();
     return () => {
-      if (opener?.isConnected) opener.focus();
+      // Signing in can remove the opener (the "Sign in" button becomes the fan's name): fall back to the main region.
+      const target = opener?.isConnected ? opener : document.getElementById('main');
+      target?.focus();
     };
   }, [opener]);
 

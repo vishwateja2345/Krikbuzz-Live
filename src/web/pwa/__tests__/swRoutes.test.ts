@@ -16,12 +16,11 @@ describe('cacheStrategyFor', () => {
   it.each([
     '/api/matches',
     '/api/matches/demo',
-    '/api/matches/demo/snapshot',
     '/api/matches/demo/scorecard',
     '/api/matches/demo/balls',
     '/api/matches/demo/balls?since=120&limit=500',
     '/api/matches/demo/summaries?game=2',
-    '/api/matches/ind-vs-aus_2026/snapshot',
+    '/api/matches/ind-vs-aus_2026/scorecard',
   ])('serves %s network-first', (path) => {
     expect(strategy(path)).toBe('network-first');
   });
@@ -56,6 +55,7 @@ describe('cacheStrategyFor', () => {
     '/index.html',
     '/assets/index-abc123.js',
     '/api/matches/',
+    '/api/matches/demo/snapshot',
     '/api/matches/demo/snapshot/extra',
     '/api/matches//snapshot',
     '/api/matches/demo/leaderboard/extra',
@@ -65,7 +65,7 @@ describe('cacheStrategyFor', () => {
   });
 
   it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])('never caches %s requests to cacheable URLs', (method) => {
-    expect(strategy('/api/matches/demo/snapshot', { method })).toBeNull();
+    expect(strategy('/api/matches/demo/scorecard', { method })).toBeNull();
     expect(strategy('/api/matches/demo/leaderboard', { method })).toBeNull();
     expect(strategy('/api/config', { method })).toBeNull();
   });
@@ -76,7 +76,7 @@ describe('cacheStrategyFor', () => {
   });
 
   it('keeps public reads cacheable for signed-in users', () => {
-    expect(strategy('/api/matches/demo/snapshot', { auth: true })).toBe('network-first');
+    expect(strategy('/api/matches/demo/scorecard', { auth: true })).toBe('network-first');
     expect(strategy('/api/config', { auth: true })).toBe('stale-while-revalidate');
   });
 

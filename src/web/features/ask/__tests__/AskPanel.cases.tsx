@@ -6,6 +6,7 @@ import { mockFetch, renderApp, type Reply } from '../../shared/__tests__/testkit
 import AskPanel from '../AskPanel';
 import { factRows, formatFact, humanizeKey } from '../askModel';
 import { READ_ALOUD_KEY } from '../speech';
+import { SILENCE_LIMIT_MS, START_LIMIT_MS } from '../useVoiceInput';
 import { FakeRecognition, FakeUtterance, fakeSynth } from './fakes';
 
 const ASK = 'POST /api/matches/demo/ask';
@@ -35,6 +36,7 @@ const win = window as unknown as Record<string, unknown>;
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   for (const key of ['SpeechRecognition', 'webkitSpeechRecognition', 'speechSynthesis', 'SpeechSynthesisUtterance']) delete win[key];
   localStorage.clear();
@@ -255,6 +257,68 @@ describe('AskPanel voice input', () => {
     await user.click(mic);
     await user.click(mic);
     expect(FakeRecognition.instances[0]?.stopped).toBe(1);
+    // some engines never report the end: the button must not stay on "listening"
+    expect(mic.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText('Listening...')).toBeNull();
+  });
+
+  it('gives up when the engine never starts, so the button does not stay on listening forever', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    class MuteRecognition extends FakeRecognition {
+      override start() {
+        this.started += 1;
+      }
+    }
+    win.webkitSpeechRecognition = MuteRecognition;
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockFetch({ [ASK]: { body: grounded } });
+    renderApp(<AskPanel />);
+
+    const mic = screen.getByRole('button', { name: 'Ask by voice' });
+    await user.click(mic);
+    expect(screen.getByText('Listening...')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(START_LIMIT_MS + 50);
+    });
+    expect(screen.queryByText('Listening...')).toBeNull();
+    expect(mic.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('alert').textContent).toContain('Voice input did not start');
+    expect(FakeRecognition.instances[0]?.aborted).toBe(1);
+  });
+
+  it('stops after a stretch of silence once the engine has started', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installVoice();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockFetch({ [ASK]: { body: grounded } });
+    renderApp(<AskPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Ask by voice' }));
+    act(() => FakeRecognition.instances[0]!.say(['who is', false]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SILENCE_LIMIT_MS - 1000);
+    });
+    expect(screen.getByText('Listening...')).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(screen.queryByText('Listening...')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('I did not hear anything');
+  });
+
+  it('clears the "type a question" message when the fan switches to the microphone', async () => {
+    installVoice();
+    const user = userEvent.setup();
+    mockFetch({ [ASK]: { body: grounded } });
+    renderApp(<AskPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Type or say a question first.');
+    expect(document.activeElement).toBe(questionBox());
+
+    await user.click(screen.getByRole('button', { name: 'Ask by voice' }));
+    expect(screen.queryByText('Type or say a question first.')).toBeNull();
   });
 
   it('explains a blocked microphone', async () => {

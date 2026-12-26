@@ -61,4 +61,33 @@ describe('BallFeed', () => {
     await userEvent.click(screen.getByRole('button', { name: /show earlier/i }));
     expect(items().length).toBeGreaterThan(FEED_PAGE);
   });
+
+  it('shows counts and keeps summary rows only under All', async () => {
+    render(h(BallFeed, { balls: sampleBalls() }));
+    const group = screen.getByRole('group', { name: /filter balls/i });
+    expect(within(group).getByRole('button', { name: /^All 7$/ }).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(within(group).getByRole('button', { name: /^Wickets 1$/ }));
+    const rows = within(screen.getByRole('list', { name: /ball by ball/i })).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain('WICKET');
+    await userEvent.click(within(group).getByRole('button', { name: /^Boundaries 1$/ }));
+    expect(screen.getByText('FOUR')).toBeTruthy();
+  });
+
+  it('explains an empty filter and keeps the choice as balls arrive', async () => {
+    const { rerender } = render(h(BallFeed, { balls: sampleBalls().slice(0, 1) }));
+    await userEvent.click(screen.getByRole('button', { name: /^Wickets/ }));
+    expect(screen.getByText('No wickets yet')).toBeTruthy();
+    rerender(h(BallFeed, { balls: sampleBalls() }));
+    expect(screen.getByRole('button', { name: /^Wickets/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('No wickets yet')).toBeNull();
+  });
+
+  it('resets paging when the filter changes', async () => {
+    render(h(BallFeed, { balls: simGame(1), pageSize: 5 }));
+    await userEvent.click(screen.getByRole('button', { name: /show earlier/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^Boundaries/ }));
+    const rows = within(screen.getByRole('list', { name: /ball by ball/i })).getAllByRole('listitem');
+    expect(rows.length).toBeLessThanOrEqual(5);
+  });
 });

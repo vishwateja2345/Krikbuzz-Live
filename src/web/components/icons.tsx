@@ -159,3 +159,11 @@ export function IconBell(props: IconProps) {
     </Icon>
   );
 }
+
+export function IconDownload(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14" />
+    </Icon>
+  );
+}

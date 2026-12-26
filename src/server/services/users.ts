@@ -87,16 +87,10 @@ export class UserRepo {
     this.cache.delete(id);
   }
 
-  /** Creates the admin on first boot, or promotes an existing account. The password of an existing account is never touched. */
+  /** Creates the admin on first boot, never elevating a pre-existing fan. The password of an existing account is never touched. */
   async ensureAdmin(email: string, name: string, passwordHash: () => Promise<string>): Promise<User> {
     const existing = await this.findAuthByEmail(email);
-    if (existing) {
-      if (existing.role !== 'admin') {
-        await this.db.query("update users set role = 'admin' where id = $1", [existing.id]);
-        this.invalidate(existing.id);
-      }
-      return { ...existing, role: 'admin' };
-    }
+    if (existing) return existing;
     const created = await this.create({ email, name, passwordHash: await passwordHash(), role: 'admin' });
     if (created) return created;
     const again = await this.findAuthByEmail(email);

@@ -134,9 +134,11 @@ describe('runtime caching', () => {
     const expiration = strategy.options.plugins.find((p) => p instanceof m.ExpirationPlugin) as InstanceType<typeof m.ExpirationPlugin>;
     expect(expiration.config).toEqual({ maxEntries: 40, maxAgeSeconds: 86_400 });
 
-    for (const path of ['/api/matches', '/api/matches/demo', '/api/matches/demo/snapshot', '/api/matches/demo/scorecard', '/api/matches/demo/balls?since=9', '/api/matches/demo/summaries?game=1']) {
+    for (const path of ['/api/matches', '/api/matches/demo', '/api/matches/demo/scorecard', '/api/matches/demo/balls?since=9', '/api/matches/demo/summaries?game=1']) {
       expect(matches(request(path)), path).toBe(true);
     }
+    // The app saves its own copy of the snapshot and flags it as stale; a worker-cached one would look fresh.
+    expect(matches(request('/api/matches/demo/snapshot'))).toBe(false);
   });
 
   it('uses stale-while-revalidate for the leaderboard and config', () => {

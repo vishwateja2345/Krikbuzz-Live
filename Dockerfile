@@ -14,7 +14,7 @@ FROM node:22-slim AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
-    TRUST_PROXY=true \
+    TRUST_PROXY=false \
     PGLITE_DIR=/data/pg
 WORKDIR /app
 RUN mkdir -p /data/pg && chown -R node:node /app /data

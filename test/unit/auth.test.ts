@@ -277,7 +277,7 @@ describe('UserRepo', () => {
     expect(await repo.count()).toBe(before + 1);
   });
 
-  it('ensureAdmin creates the admin once, promotes an existing account without touching its password, and converges under a race', async () => {
+  it('ensureAdmin creates the admin once, preserves an existing fan without touching its password, and converges under a race', async () => {
     const repo = new UserRepo(db, 0);
     const hasher = vi.fn(async () => 'admin-hash');
     const e = email();
@@ -290,9 +290,9 @@ describe('UserRepo', () => {
 
     const fanMail = email();
     const fan = (await repo.create({ email: fanMail, name: 'Fan', passwordHash: 'fans-own-hash' }))!;
-    const promoted = await repo.ensureAdmin(fanMail, 'Ignored', hasher);
-    expect(promoted).toMatchObject({ id: fan.id, role: 'admin', name: 'Fan' });
-    expect((await repo.findAuthByEmail(fanMail))).toMatchObject({ role: 'admin', passwordHash: 'fans-own-hash' });
+    const unchanged = await repo.ensureAdmin(fanMail, 'Ignored', hasher);
+    expect(unchanged).toMatchObject({ id: fan.id, role: 'fan', name: 'Fan' });
+    expect((await repo.findAuthByEmail(fanMail))).toMatchObject({ role: 'fan', passwordHash: 'fans-own-hash' });
     expect(hasher).toHaveBeenCalledTimes(1);
 
     const raceMail = email();
@@ -401,7 +401,7 @@ describe('loadConfig', () => {
   it('refuses an unknown NODE_ENV instead of silently using the development defaults (a known admin password)', () => {
     expect(() => loadConfig({ NODE_ENV: 'staging' }, { dotenv: false })).toThrowError(/NODE_ENV must be development, production or test, got "staging"/);
     const prod = loadConfig({ NODE_ENV: 'production' }, { dotenv: false });
-    expect(prod).toMatchObject({ env: 'production', adminEmail: undefined, adminPassword: undefined, trustProxy: true, logLevel: 'info' });
+    expect(prod).toMatchObject({ env: 'production', adminEmail: undefined, adminPassword: undefined, trustProxy: false, logLevel: 'info' });
     const dev = loadConfig({}, { dotenv: false });
     expect(dev).toMatchObject({ env: 'development', adminEmail: 'admin@krikbuzz.live' });
   });

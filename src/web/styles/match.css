@@ -1,0 +1,106 @@
+/* Match centre. Keep the scoreboard legible between deliveries. */
+body { background: var(--bg); }
+.header { border-bottom: 1px solid var(--border); background: var(--bg-elev); }
+.brand { font-style: italic; font-size: 1.38rem; letter-spacing: -.05em; gap: 5px; }
+.brand__ball { transform: rotate(32deg); margin-right: 4px; }
+.brand__live { font-weight: 500; }
+.conn--live { background: transparent; border-color: transparent; color: var(--text-2); }
+.conn--live svg { color: var(--accent); }
+.card.scoreboard { background: var(--surface); }
+.scoreboard .score, .sticky-score .score {
+  isolation: isolate;
+  background: linear-gradient(110deg, #183932, #112623 60%, #132326);
+}
+.score::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: repeating-radial-gradient(ellipse 185px 147px at 61% 125%, transparent 0 22px, #c2f5580c 23px 24px);
+}
+.score .score__accent { width: 30px; height: 34px; background: none; color: var(--team-color); align-self: center; }
+.score .score__team { min-height: 36px; }
+.score .score__name { max-width: none; }
+.score__team--batting .score__runs { color: var(--accent); letter-spacing: -.04em; }
+.score__team--batting .score__code { color: var(--text); }
+.score__line { font-weight: 600; }
+.score__rate, .score__title { color: var(--text-2); }
+.score__meta .badge:first-child { background: transparent; color: var(--accent); padding: 0; border: none; letter-spacing: .08em; }
+.situation__crease .table__caption { color: var(--text-2); }
+.situation__striker th:first-child { color: var(--accent); }
+.situation__facts { border-top: 1px solid var(--border); padding-top: 8px; }
+.situation__fact--over { align-items: center; }
+.over-chart { padding-top: 10px; border-top: 1px solid var(--border); min-width: 0; }
+.over-chart figcaption, .over-chart__detail {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  justify-content: space-between; font-size: .8125rem; color: var(--text-2);
+}
+.over-chart__track {
+  position: relative; display: flex; height: 68px; padding-top: 3px;
+  background: linear-gradient(transparent 49%, var(--border) 50%, transparent 51%);
+}
+.over-chart__column { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; flex-direction: column; }
+.over-chart__column small { font-size: .6875rem; line-height: 18px; color: var(--muted); }
+.over-chart__bar { position: relative; background: #62b7a6; width: min(68%, 32px); border-radius: 2px 2px 0 0; }
+.over-chart__bar b { position: absolute; color: var(--danger); bottom: 100%; left: 50%; transform: translateX(-50%); line-height: 9px; }
+.over-chart__column[data-current=true] .over-chart__bar { background: var(--accent); }
+.over-chart__column[data-current=true] small { color: var(--accent); }
+.over-chart__track input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; }
+.over-chart__track:focus-within { outline: 2px solid var(--info); outline-offset: 2px; }
+.over-chart__detail { padding-top: 8px; }
+.tabs__tab[aria-selected=true] { color: var(--accent); }
+.layout__side .tabs__tab { flex: 1; }
+@media (min-width: 960px) {
+  .layout { padding-top: 20px; }
+  .scoreboard .situation { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 12px 22px; }
+  .situation__crease, .situation__facts { grid-column: 1 / -1; }
+  .situation__facts { display: grid; grid-template-columns: subgrid; }
+  .situation__fact { grid-template-columns: 88px minmax(0,1fr); gap: 8px; }
+  .situation__fact--over { grid-template-columns: 1fr auto; grid-row: 1 / 4; grid-column: 2; align-self: start; padding-top: 6px; }
+  .situation__chips { gap: 4px; }
+  .over-chart { grid-column: 1 / -1; }
+  .scoreboard .score__name { font-size: .94rem; }
+  .score__team--batting .score__runs { font-size: 3rem; }
+}
+@media (max-width: 639px) {
+  .header { grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: 'brand tools user' 'status status status'; gap: 0 4px; }
+  .brand { font-size: 1.18rem; }
+  .conn { padding: 1px 0; border: none; }
+  .score .score__accent { width: 20px; height: 23px; }
+  .score .score__team { gap: 6px; min-height: 24px; }
+  .sticky-score { padding-bottom: 0; }
+  .situation.card { gap: 8px; }
+  .situation__bowler { justify-content: space-between; }
+}
+@media (max-width: 359px) {
+  .score__figures { gap: 4px; }
+  .score--compact .score__team--batting .score__runs { font-size: 1.4rem; }
+  .brand { font-size: 1rem; gap: 2px; }
+  .brand__ball { width: 18px; }
+  .header__user .user-menu__avatar { display: none; }
+  .over-chart__column:nth-child(even) small { visibility: hidden; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .feed__row:first-child { animation: delivery-in .32s ease-out; }
+  .over-chart__bar { transition: height .32s ease-out, background-color .2s; }
+  .predict__bucket:active { transform: scale(.97); }
+  @keyframes delivery-in {
+    from { opacity: .6; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+/* Keep the recap action short enough to leave room for commentary. */
+.catchup.card:has(.catchup__button) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 10px;
+  flex-wrap: wrap;
+}
+.catchup.card { padding-inline: 0; border-width: 0 0 1px; border-radius: 0; }
+.catchup .catchup__title { color: var(--text-2); font-size: .875rem; }
+.catchup.card .catchup__button { background: var(--surface-2); color: var(--accent); border: 1px solid var(--border-strong); }
+.score__meta .share__btn { margin-left: auto; }

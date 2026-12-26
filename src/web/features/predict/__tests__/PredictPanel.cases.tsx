@@ -1,5 +1,6 @@
+import { LockCountdown } from '../LockCountdown';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { LeaderboardEntry, PredictionDTO } from '../../../../shared/types';
 import { legalBalls, makeMatch, makeUser, mockFetch, renderApp } from '../../shared/__tests__/testkit';
@@ -277,6 +278,27 @@ describe('PredictPanel', () => {
     await waitFor(() => expect(net.calls(OPEN)).toHaveLength(2));
   });
 
+  it('keeps the picker on screen while the fan\u2019s own data loads after signing in', async () => {
+    let calls = 0;
+    let release: () => void = () => undefined;
+    mockFetch({
+      [OPEN]: () => {
+        calls += 1;
+        return calls === 1 ? { body: openBody() } : new Promise((resolve) => (release = () => resolve({ body: openBody() })));
+      },
+      [MINE]: { body: { predictions: [], rank: null } },
+    });
+    const { update } = renderApp(<PredictPanel />, { live: LIVE, auth: { user: null } });
+    const picker = (await screen.findByRole('heading', { name: 'Predict the runs in Over 5', level: 3 })).closest('.predict__picker');
+    expect(picker).toBeTruthy();
+
+    update({ auth: { user: fan, token: 'tok' } });
+    await waitFor(() => expect(calls).toBe(2));
+    expect(screen.queryByText('Loading predictions...')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Predict the runs in Over 5', level: 3 }).closest('.predict__picker')).toBe(picker);
+    release();
+  });
+
   it('shows rank and points for the signed-in fan, and collapses older predictions', async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 8 }, (_, i) => pred({ id: 20 - i, over: i, bucket: '0-5', status: 'scored', points: 3, actualRuns: 7, actualBucket: '6-10' }));
@@ -301,6 +323,21 @@ describe('PredictPanel', () => {
     expect(within(details).getByText(/3 points when you pick the range next to it/)).toBeTruthy();
     expect(within(details).getByText(/locks when the over starts/i)).toBeTruthy();
     expect(within(details).getByText('You get one prediction per over.')).toBeTruthy();
+  });
+
+  it('has nothing to predict once a manually driven match is over, but keeps the demo ready for its next game', async () => {
+    const balls = [...legalBalls(2), { ...legalBalls(3)[2]!, seq: 3, inningsEnd: true, matchEnd: true, result: 'Mumbai Monsoons won by 5 runs' }];
+    const finished = { balls, game: buildGameState(balls, 20), predictionOpen: { innings: 1, over: 0 } };
+    mockFetch({ [OPEN]: { body: { game: 1, open: null, upcoming: [] } }, [MINE]: { body: { predictions: [], rank: null } } });
+    renderApp(<PredictPanel />, { live: { ...finished, match: makeMatch({ mode: 'manual', status: 'completed' }) }, auth: { user: fan } });
+    expect(await screen.findByText('This match is over.')).toBeTruthy();
+    expect(await screen.findByText('Your picks will show up here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Lock in/ })).toBeNull();
+    cleanup();
+
+    mockFetch({ [OPEN]: { body: openBody() }, [MINE]: { body: { predictions: [], rank: null } } });
+    renderApp(<PredictPanel />, { live: { ...finished, match: makeMatch({ mode: 'auto', status: 'completed' }) }, auth: { user: fan } });
+    expect(await screen.findByRole('heading', { name: 'Predict the runs in Over 1', level: 3 })).toBeTruthy();
   });
 
   it('shows an empty state when no over is open', async () => {
@@ -370,4 +407,12 @@ describe('predictModel', () => {
     expect(upsertPrediction([pred({ id: 1 }), pred({ id: 3 })], pred({ id: 2 })).map((p) => p.id)).toEqual([3, 2, 1]);
     expect(upsertPrediction([pred({ id: 2 })], pred({ id: 2, points: 10 }))).toHaveLength(1);
   });
+});
+
+it('keeps the lock progress relative to the selected over after a ball', () => {
+  vi.useFakeTimers();
+  const view = render(<LockCountdown balls={6} ballIntervalMs={2500} resetKey={1} />);
+  view.rerender(<LockCountdown balls={3} ballIntervalMs={2500} resetKey={4} />);
+  expect(view.container.querySelector<HTMLElement>('.predict__bar-fill')?.style.width).toBe('50%');
+  vi.useRealTimers();
 });

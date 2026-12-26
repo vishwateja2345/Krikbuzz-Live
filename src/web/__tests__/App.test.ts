@@ -77,10 +77,31 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   act(() => toasts.clear());
+  window.history.replaceState(null, '', '/');
 });
 
 describe('App on a phone', () => {
   beforeEach(() => setViewport(false));
+
+  it.each([
+    ['ask', 'Ask', 'ask panel'],
+    ['predict', 'Predict', 'predict panel'],
+    ['scorecard', 'Scorecard', null],
+    ['CHAT', 'Chat', 'chat panel'],
+  ])('opens the screen named by ?tab=%s (manifest shortcuts)', (tab, nav, text) => {
+    window.history.replaceState(null, '', `/?tab=${tab}`);
+    renderApp(midGame());
+    expect(screen.getByRole('button', { name: nav }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Live' }).getAttribute('aria-current')).toBe(nav === 'Live' ? 'page' : null);
+    if (text) expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it('ignores an unknown ?tab= value and does not steal focus on load', () => {
+    window.history.replaceState(null, '', '/?tab=nonsense');
+    renderApp(midGame());
+    expect(screen.getByRole('button', { name: 'Live' }).getAttribute('aria-current')).toBe('page');
+    expect(document.activeElement).toBe(document.body);
+  });
 
   it('has the header, main and navigation landmarks, a skip link, and the pinned score', () => {
     const { container } = renderApp(midGame());
@@ -174,6 +195,20 @@ describe('App on a phone', () => {
 
 describe('App on a large screen', () => {
   beforeEach(() => setViewport(true));
+
+  it('opens the tab named by ?tab= in its own group and leaves the other group on its default', () => {
+    window.history.replaceState(null, '', '/?tab=chat');
+    renderApp(midGame());
+    expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Live' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('chat panel')).toBeTruthy();
+    cleanup();
+
+    window.history.replaceState(null, '', '/?tab=scorecard');
+    renderApp(midGame());
+    expect(screen.getByRole('tab', { name: 'Scorecard' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Predict' }).getAttribute('aria-selected')).toBe('true');
+  });
 
   it('shows the full scoreboard, two tab groups and no bottom navigation', () => {
     const { container } = renderApp(midGame());

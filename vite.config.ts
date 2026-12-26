@@ -4,7 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('./src/web', import.meta.url));
-const apiTarget = process.env.VITE_API_TARGET ?? 'http://localhost:8080';
+const apiTarget = process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
   root,
@@ -51,8 +51,8 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#0b1220',
-        theme_color: '#0b1220',
+        background_color: '#090f12',
+        theme_color: '#090f12',
         categories: ['sports', 'news'],
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

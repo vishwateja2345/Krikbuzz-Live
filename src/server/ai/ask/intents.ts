@@ -61,6 +61,26 @@ function overSelector(text: string, oversPerInnings: number): { over: number | '
   return undefined;
 }
 
+/** "Best economy", "most expensive bowler", "best strike rate". Null when another rule should decide. */
+function rateLeaderPlan(text: string, has: (c: Concept) => boolean, scope: Pick<PlanParams, 'team' | 'innings'>): ParseOutcome | null {
+  const expensive = /\b(?:most\s+expensive|costliest)\s+bowlers?\b/.test(text);
+  const economy = has('economy') || expensive;
+  if (economy === has('strikeRate')) return null;
+  // A ranking inside a phase, one over or a position other than first is not something the tool can compute.
+  if (has('over') || has('powerplay') || has('ball') || /\b(?:second|2nd|third|3rd|fourth|4th|fifth|5th)\s+(?:highest|top|best|most|leading|lowest|worst)\b/.test(text)) return null;
+  const worst = /\bworst\b/.test(text);
+  if (economy) {
+    const most = /\b(?:highest|poorest)\b/.test(text) || worst || expensive;
+    if (!most && !has('most') && !has('least')) return null;
+    if (/\bleast\s+economical\b/.test(text)) return plan('top_bowler', { rankBy: 'economy', mode: 'least', ...scope });
+    return plan('top_bowler', { rankBy: 'economy', mode: most ? 'least' : 'best', ...scope });
+  }
+  // A bowling strike rate is a different figure that the scorecard does not hold.
+  if (has('bowling')) return refuse('unsupported');
+  if (!worst && !has('most') && !has('least')) return null;
+  return plan('top_scorer', { rankBy: 'strike_rate', mode: worst || has('least') ? 'least' : 'best', ...scope });
+}
+
 /**
  * Deterministic question parser: the first stage of "ask the match". It never calls anything, so it is instant and
  * cannot be talked into anything: injection attempts, predictions and unknown people are refused before any intent
@@ -92,6 +112,9 @@ export function parseQuestion(raw: string, env: ParseEnv): ParseOutcome {
   if (ent.foreignPlayers.length > 0) return refuse('unknown_player', { name: ent.foreignPlayers[0] });
   if (ent.foreignTeams.length > 0) return refuse('unknown_team', { name: ent.foreignTeams[0] });
   if (ent.unknownNames.length > 0) return refuse('unknown_player', { name: ent.unknownNames[0] });
+
+  const rateLed = ent.players.length === 0 ? rateLeaderPlan(text, has, { team: ent.teams.length === 1 ? ent.teams[0] : undefined, innings: has('innings2') ? 2 : has('innings1') ? 1 : undefined }) : null;
+  if (rateLed) return rateLed;
 
   if (PATTERNS.unsupported.some((re) => re.test(text))) return refuse('unsupported');
 

@@ -92,6 +92,7 @@
 .predict__lock-text {
   font-size: 0.875rem;
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .predict__bar {

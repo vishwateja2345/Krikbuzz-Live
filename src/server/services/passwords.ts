@@ -5,12 +5,21 @@ const R = 8;
 const P = 1;
 const KEYLEN = 64;
 
-function scrypt(password: string, salt: Buffer, n = N, r = R, p = P, keylen = KEYLEN): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
+// Leave libuv workers available for compression and DNS during sign-up bursts.
+const pending: Array<() => void> = [];
+let active = 0;
+async function scrypt(password: string, salt: Buffer, n = N, r = R, p = P, keylen = KEYLEN): Promise<Buffer> {
+  if (active >= 2) await new Promise<void>(resume => pending.push(resume));
+  else active++;
+  return new Promise<Buffer>((resolve, reject) => {
     scryptCb(password.normalize('NFKC'), salt, keylen, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (err, key) => {
       if (err) reject(err);
       else resolve(key);
     });
+  }).finally(() => {
+    const next = pending.shift();
+    if (next) next();
+    else active--;
   });
 }
 

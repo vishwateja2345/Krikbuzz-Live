@@ -1,0 +1,58 @@
+.feed__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.feed__filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.feed__filter[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.feed__count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.feed__list[hidden] {
+  display: none;
+}
+
+/* Short outcomes such as "1 run" stay on one line; long ones may wrap. */
+.feed__outcome--short {
+  white-space: nowrap;
+}
+
+/* After the pressed state, whose inset shadow would otherwise hide the focus ring. */
+.feed__filter:focus-visible {
+  outline: 3px solid var(--info);
+  outline-offset: 2px;
+}
+
+.feed__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}

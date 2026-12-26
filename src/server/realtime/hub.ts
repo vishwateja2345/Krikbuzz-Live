@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
 import type { Ball, ServerEvent } from '../../shared/types';
 import type { Config } from '../config';
@@ -27,6 +28,36 @@ export interface Client {
 /** A client sending more than this many messages per second is abusing the socket and is closed. */
 const MAX_MESSAGES_PER_SECOND = 50;
 
+/** Replay work done per event-loop turn before accepts, timers and live balls get their go. */
+const TURN_BUDGET_MS = 4;
+
+/** Database replay reads are shared for this long (and at most this many distinct ones are kept) by clients replaying from the same point. */
+const READ_TTL_MS = 1000;
+const MAX_CACHED_READS = 8;
+
+/** Pings go out in this many slices per interval so one heartbeat never stalls the loop for every client at once. */
+const HEARTBEAT_SLICES = 20;
+
+/** Serialized ball frames: a ball is stringified once, however many clients and replays need it. */
+const frameCache = new WeakMap<Ball, string>();
+
+function frameOf(b: Ball): string {
+  let f = frameCache.get(b);
+  if (f === undefined) frameCache.set(b, (f = JSON.stringify(b)));
+  return f;
+}
+
+interface Corkable {
+  cork(): void;
+  uncork(): void;
+}
+
+/** The connection's TCP socket (test doubles have none): corked, a burst of frames leaves in one write instead of one per frame. */
+function corkable(ws: WebSocket): Corkable | undefined {
+  const s = (ws as unknown as { _socket?: Partial<Corkable> | null })._socket;
+  return s && typeof s.cork === 'function' && typeof s.uncork === 'function' ? (s as Corkable) : undefined;
+}
+
 class MatchRuntime {
   /** Most recent balls, ascending by seq, used for instant replay and snapshots without touching the DB. */
   ring: Ball[] = [];
@@ -39,6 +70,8 @@ class MatchRuntime {
   version = 0;
   warmed = false;
   warming: Promise<void> | undefined;
+  /** Recent database replay reads by `since:limit`, so a mass replay from the same point costs one query. */
+  reads = new Map<string, Promise<Ball[]>>();
 
   constructor(readonly id: string) {}
 }
@@ -59,6 +92,10 @@ export class Hub {
   private pingTimer: NodeJS.Timeout | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private closing = false;
+  private heartbeatTick = 0;
+  private turns: Array<() => void> = [];
+  private turnNext = 0;
+  private turning = false;
 
   constructor(
     private readonly cfg: Config,
@@ -67,7 +104,7 @@ export class Hub {
   ) {}
 
   start(): void {
-    this.pingTimer = setInterval(() => this.heartbeat(), this.cfg.ws.pingIntervalMs);
+    this.pingTimer = setInterval(() => this.heartbeat(), Math.max(1, Math.floor(this.cfg.ws.pingIntervalMs / HEARTBEAT_SLICES)));
     this.pingTimer.unref();
     // Safety net for a lost bus message or a crashed publisher: poll the DB when a match has been silent.
     this.pollTimer = setInterval(() => void this.watchdog(), 3000);
@@ -154,8 +191,8 @@ export class Hub {
     return first.seq <= since + 1 && ring.length === last.seq - first.seq + 1;
   }
 
-  /** Balls with seq > since, from memory when it provably covers the range, otherwise from the database. */
-  async ballsSince(rt: MatchRuntime, since: number, limit: number): Promise<Ball[]> {
+  /** Balls with seq > since, from memory when it provably covers the range, otherwise from the database (`shared` lets replays from the same point reuse one recent read). */
+  async ballsSince(rt: MatchRuntime, since: number, limit: number, shared = false): Promise<Ball[]> {
     if (this.ringCovers(rt, since)) {
       const ring = rt.ring;
       let lo = 0;
@@ -167,7 +204,19 @@ export class Hub {
       }
       return ring.slice(lo, lo + limit);
     }
-    return ballsSince(this.db, rt.id, since, limit);
+    if (!shared) return ballsSince(this.db, rt.id, since, limit);
+    // Clients replaying from the same point share one query and one set of ball objects (so one set of frames).
+    const key = `${since}:${limit}`;
+    const cached = rt.reads.get(key);
+    if (cached) return cached;
+    const read = ballsSince(this.db, rt.id, since, limit);
+    rt.reads.set(key, read);
+    if (rt.reads.size > MAX_CACHED_READS) rt.reads.delete(rt.reads.keys().next().value as string);
+    const forget = (): void => {
+      if (rt.reads.get(key) === read) rt.reads.delete(key);
+    };
+    read.then(() => setTimeout(forget, READ_TTL_MS).unref(), forget);
+    return read;
   }
 
   /** The most recent game's balls plus a cache key, for GET /snapshot. */
@@ -212,6 +261,7 @@ export class Hub {
       if (b) {
         b.commentary = f.text;
         b.commentarySource = f.source;
+        frameCache.delete(b);
         rt.version++;
       }
     }
@@ -228,7 +278,7 @@ export class Hub {
     const known = rt.ring.length > 0 && rt.ring[rt.ring.length - 1]!.seq >= ball.seq && rt.ring.some((x) => x.seq === ball.seq);
     this.ringInsert(rt, ball);
     if (known) return; // duplicate delivery (publish + watchdog), clients already have it
-    const frame = JSON.stringify(ball);
+    const frame = frameOf(ball);
     for (const c of rt.clients) {
       if (c.mode !== 'live') {
         c.queue.push(ball);
@@ -256,6 +306,11 @@ export class Hub {
     }
     // The socket may have closed while the match was loading: its 'close' event is already gone, so never register it.
     if (ws.readyState !== WebSocket.OPEN) return;
+    // Checked where the slot is taken: a burst that waited for the match to load all passed the check before the upgrade.
+    if (this.connectionsFrom(p.ip) >= this.cfg.ws.maxPerIp) {
+      ws.close(1013, 'too many connections from this address');
+      return;
+    }
     const since = p.since !== undefined && Number.isFinite(p.since) ? Math.max(0, Math.floor(p.since)) : undefined;
     const c: Client = {
       id: this.nextClientId++,
@@ -368,6 +423,67 @@ export class Hub {
     return !c.closed;
   }
 
+  /** Sends the balls the client has not got yet, in bursts that stop (and wait for the reader) when its buffer is half full. False when the client is gone. */
+  private async replayBalls(c: Client, balls: Ball[]): Promise<boolean> {
+    const high = this.cfg.ws.maxBufferedBytes / 2;
+    let i = 0;
+    while (i < balls.length) {
+      if (c.closed) return false;
+      if (c.ws.bufferedAmount > high && !(await this.waitDrained(c))) return false;
+      const from = i;
+      i = await this.turn(() => this.sendBurst(c, balls, from, high));
+    }
+    return !c.closed;
+  }
+
+  /** Frames of one burst are corked: they leave in a single write instead of one syscall per ball. Returns the index to continue from. */
+  private sendBurst(c: Client, balls: Ball[], from: number, high: number): number {
+    if (c.closed) return balls.length;
+    let i = from;
+    const sock = corkable(c.ws);
+    sock?.cork();
+    try {
+      do {
+        const b = balls[i++]!;
+        if (b.seq <= c.lastSeq) continue;
+        this.send(c, frameOf(b));
+        c.lastSeq = b.seq;
+      } while (i < balls.length && !c.closed && c.ws.bufferedAmount <= high);
+    } finally {
+      sock?.uncork();
+    }
+    return i;
+  }
+
+  /** Runs `fn` in a slice of at most TURN_BUDGET_MS per event-loop turn, so a reconnect storm cannot starve accepts, timers and live balls. */
+  private turn<T>(fn: () => T): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.turns.push(() => {
+        try {
+          resolve(fn());
+        } catch (err) {
+          reject(err);
+        }
+      });
+      if (!this.turning) {
+        this.turning = true;
+        setImmediate(() => this.runTurns());
+      }
+    });
+  }
+
+  private runTurns(): void {
+    const start = performance.now();
+    while (this.turnNext < this.turns.length && performance.now() - start < TURN_BUDGET_MS) this.turns[this.turnNext++]!();
+    if (this.turnNext < this.turns.length) {
+      setImmediate(() => this.runTurns());
+      return;
+    }
+    this.turns = [];
+    this.turnNext = 0;
+    this.turning = false;
+  }
+
   /**
    * Brings a client up to date: sends every ball after c.lastSeq in order, then drains the balls that arrived
    * meanwhile, then flips to live. No await sits between the last queue check and the flip, so nothing is lost.
@@ -380,25 +496,22 @@ export class Hub {
           // The client is ahead of the server (e.g. the database was reset): tell it to start over.
           this.resync(rt, c, 'since_ahead_of_server');
         }
-        const missed = await this.ballsSince(rt, c.lastSeq, this.cfg.ws.maxReplay + 1);
+        const missed = await this.ballsSince(rt, c.lastSeq, this.cfg.ws.maxReplay + 1, round === 0);
         if (missed.length > this.cfg.ws.maxReplay) {
           this.resync(rt, c, 'too_far_behind');
         } else if (c.lastSeq > 0 && missed.length > 0 && missed[0]!.seq > c.lastSeq + 1) {
           // Retention pruned the balls between the client and the oldest one we still have: replaying would leave a hole.
           this.resync(rt, c, 'history_pruned');
-        } else {
-          for (const b of missed) {
-            if (b.seq <= c.lastSeq) continue;
-            if (!(await this.waitDrained(c))) return;
-            this.send(c, JSON.stringify(b));
-            c.lastSeq = b.seq;
-          }
+        } else if (!(await this.replayBalls(c, missed))) {
+          return;
         }
         // Flush what arrived meanwhile, paced to the reader; the empty check and the flip to live have no await between them.
         for (;;) {
           c.queue.sort((a, b) => a.seq - b.seq);
           const head = c.queue[0];
           if (!head) {
+            // A database read shared with an earlier client can predate this attach: balls heard of since then need another round (from memory).
+            if (c.lastSeq < rt.lastSeq) break;
             c.mode = 'live';
             return;
           }
@@ -411,7 +524,7 @@ export class Hub {
             if (!(await this.waitDrained(c))) return;
             continue; // the queue may have changed while we waited
           }
-          this.send(c, JSON.stringify(head));
+          this.send(c, frameOf(head));
           c.lastSeq = head.seq;
           c.queue.shift();
         }
@@ -439,8 +552,10 @@ export class Hub {
   }
 
   private heartbeat(): void {
+    const slice = this.heartbeatTick++ % HEARTBEAT_SLICES;
     for (const rt of this.runtimes.values()) {
       for (const c of rt.clients) {
+        if (c.id % HEARTBEAT_SLICES !== slice) continue;
         if (!c.alive) {
           this.kill(c);
           continue;

@@ -102,6 +102,7 @@ export class ModerationService {
           temperature: 0,
           timeoutMs: this.timeoutMs,
           userText: true,
+          lowRisk: !rules.suspicious,
         },
         validate,
       );

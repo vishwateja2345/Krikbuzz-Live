@@ -110,18 +110,18 @@ describe('token bucket and the interactive reserve', () => {
   it('spends one token per request, refills continuously and never beyond rpm', async () => {
     const srv = server(() => ({}));
     const r = router([prov({ rpm: 10 })], srv);
-    for (let i = 0; i < 10; i++) await r.complete(ask);
+    for (let i = 0; i < 10; i++) await r.complete({ ...ask, task: 'moderation' });
     expect(srv.calls).toHaveLength(10);
-    await unavailable(r.complete(ask));
+    await unavailable(r.complete({ ...ask, task: 'moderation' }));
     expect(srv.calls).toHaveLength(10); // refused without touching the network
     clock.t += 5_000; // 0.83 tokens: not yet
-    await unavailable(r.complete(ask));
+    await unavailable(r.complete({ ...ask, task: 'moderation' }));
     clock.t += 1_100; // 1.0+ tokens
-    await r.complete(ask);
-    await unavailable(r.complete(ask));
+    await r.complete({ ...ask, task: 'moderation' });
+    await unavailable(r.complete({ ...ask, task: 'moderation' }));
     clock.t += 3_600_000; // an hour later the bucket is full, not overfull
-    for (let i = 0; i < 10; i++) await r.complete(ask);
-    await unavailable(r.complete(ask));
+    for (let i = 0; i < 10; i++) await r.complete({ ...ask, task: 'moderation' });
+    await unavailable(r.complete({ ...ask, task: 'moderation' }));
     expect(r.stats()[0]!.tokens).toBe(0);
   });
 
@@ -145,8 +145,8 @@ describe('token bucket and the interactive reserve', () => {
     await unavailable(r.complete({ ...ask, task: 'commentary' }));
     expect(srv.calls).toHaveLength(6);
     for (const task of ['ask', 'moderation', 'summary'] as const) await r.complete({ ...ask, task });
-    await r.complete(ask);
     expect(r.canServe('ask')).toBe(false);
+    await r.complete({ ...ask, task: 'moderation' });
     await unavailable(r.complete(ask));
   });
 

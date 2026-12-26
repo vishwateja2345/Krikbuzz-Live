@@ -14,12 +14,12 @@ import { documentTitle } from './lib/format';
 import { DESKTOP_QUERY, useMediaQuery } from './lib/useMediaQuery';
 import { useDocumentTitle } from './lib/useDocumentTitle';
 import { useLive } from './live/context';
-import { MAIN_SCREENS, SIDE_SCREENS, useScreens, type ScreenId } from './state/screens';
+import { MAIN_SCREENS, SIDE_SCREENS, screenFromSearch, useScreens, type ScreenId } from './state/screens';
 
 export default function App() {
   const live = useLive();
   const wide = useMediaQuery(DESKTOP_QUERY);
-  const { active, main, side, select } = useScreens();
+  const { active, main, side, select } = useScreens(screenFromSearch(window.location.search));
   const mainRef = useRef<HTMLElement>(null);
   const [focusRequest, setFocusRequest] = useState<{ id: ScreenId; n: number } | null>(null);
 

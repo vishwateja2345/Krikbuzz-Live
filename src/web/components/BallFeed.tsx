@@ -2,22 +2,38 @@ import { memo, useMemo, useState } from 'react';
 import type { Ball } from '../../shared/types';
 import { ballNotation, chipOf, describeOutcome, surname } from '../../shared/cricket';
 import { cx } from '../lib/cx';
-import { buildFeedRows, inningsRowText, overRowText, type FeedRow } from '../lib/feed';
+import {
+  FEED_FILTERS,
+  buildFilteredRows,
+  countFeed,
+  emptyFilterText,
+  inningsRowText,
+  overRowText,
+  type FeedFilter,
+  type FeedRow,
+} from '../lib/feed';
 import { BallChip } from './BallChip';
+import '../styles/feed.css';
+
+const SHORT_OUTCOME = 16;
 
 /** Rows rendered at once; "Show earlier" reveals this many more. */
 export const FEED_PAGE = 120;
 
 const BallRow = memo(function BallRow({ ball }: { ball: Ball }) {
+  const outcome = describeOutcome(ball);
   return (
-    <li className={cx('feed__row', ball.wicket && 'feed__row--wicket', ball.isSix && 'feed__row--six', ball.isFour && 'feed__row--four')}>
+    <li
+      data-seq={ball.seq}
+      className={cx('feed__row', ball.wicket && 'feed__row--wicket', ball.isSix && 'feed__row--six', ball.isFour && 'feed__row--four')}
+    >
       <span className="feed__over num">{ballNotation(ball)}</span>
       <BallChip chip={chipOf(ball)} />
       <div className="feed__body">
         <p className="feed__title">
           <span className="feed__names">{`${surname(ball.bowler)} to ${surname(ball.batter)}`}</span>
           {', '}
-          <strong className="feed__outcome">{describeOutcome(ball)}</strong>
+          <strong className={cx('feed__outcome', outcome.length <= SHORT_OUTCOME && 'feed__outcome--short')}>{outcome}</strong>
           {ball.freeHit && <span className="badge badge--warn feed__tag">FREE HIT</span>}
         </p>
         {ball.commentary && (
@@ -46,20 +62,44 @@ function SummaryRow({ row }: { row: Exclude<FeedRow, { kind: 'ball' }> }) {
 
 /** Ball-by-ball feed, newest first, with over / innings / result summary rows. */
 export function BallFeed({ balls, pageSize = FEED_PAGE }: { balls: readonly Ball[]; pageSize?: number }) {
-  const rows = useMemo(() => buildFeedRows(balls), [balls]);
+  const [filter, setFilter] = useState<FeedFilter>('all');
   const [limit, setLimit] = useState(pageSize);
-  if (rows.length === 0) {
+  const counts = useMemo(() => countFeed(balls), [balls]);
+  const rows = useMemo(() => buildFilteredRows(balls, filter), [balls, filter]);
+  if (balls.length === 0) {
     return (
       <div className="empty feed__empty">
         <p>Waiting for the first ball</p>
       </div>
     );
   }
+  const choose = (next: FeedFilter) => {
+    setFilter(next);
+    setLimit(pageSize);
+  };
   const shown = rows.slice(0, limit);
   const hidden = rows.length - shown.length;
   return (
     <div className="feed">
-      <ol className="list feed__list" aria-label="Ball by ball, newest first">
+      <div className="feed__filters" role="group" aria-label="Filter balls">
+        {FEED_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className="feed__filter"
+            aria-pressed={filter === f.id}
+            onClick={() => choose(f.id)}
+          >
+            {f.label} <span className="num feed__count">{counts[f.id]}</span>
+          </button>
+        ))}
+      </div>
+      {rows.length === 0 && filter !== 'all' && (
+        <div className="empty feed__empty" role="status">
+          <p>{emptyFilterText(filter)}</p>
+        </div>
+      )}
+      <ol className="list feed__list" aria-label="Ball by ball, newest first" hidden={rows.length === 0}>
         {shown.map((row) => (row.kind === 'ball' ? <BallRow key={row.key} ball={row.ball} /> : <SummaryRow key={row.key} row={row} />))}
       </ol>
       {hidden > 0 && (

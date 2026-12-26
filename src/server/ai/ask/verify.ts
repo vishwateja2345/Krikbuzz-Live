@@ -34,7 +34,7 @@ const NUMBER_WORDS =
 
 /** Words that make a claim the template did not make: records, predictions, who is winning, superlatives. */
 const CLAIM_WORDS =
-  /\b(?:record|records|ever|history|historic|career|lifetime|season|tournament|series|ranking|ranked|all-time|will|shall|gonna|expected|likely|probably|predict|predicted|forecast|chance|chances|odds|favourite|favorite|win|wins|winning|won|lose|loses|losing|lost|victory|victorious|defeat|defeated|beat|ahead|behind|leading|trailing|dominating|dominant|dominate|best|worst|greatest|fastest|slowest|longest|shortest|highest|lowest|most|least|never|always|already|still|only)\b/gi;
+  /\b(?:centur(?:y|ies)|hundred(?:th|s)?|ton(?:s)?|dozens?|lakhs?|course|heading|closing|crowd|fans|record|records|ever|history|historic|career|lifetime|season|tournament|series|ranking|ranked|all-time|will|shall|gonna|expected|likely|probably|predict|predicted|forecast|chance|chances|odds|favourite|favorite|win|wins|winning|won|lose|loses|losing|lost|victory|victorious|defeat|defeated|beat|ahead|behind|leading|trailing|dominating|dominant|dominate|best|worst|greatest|fastest|slowest|longest|shortest|highest|lowest|most|least|never|always|already|still|only)\b/gi;
 
 const NEGATIONS = /\b(?:no|not|none|nobody|nothing|never|without|yet|zero|nor|neither|isn't|hasn't|haven't|didn't|can't|doesn't|won't|aren't|wasn't|weren't|didnt)\b/gi;
 

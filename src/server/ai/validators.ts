@@ -566,6 +566,7 @@ export function factNames(b: BallLike): string[] {
  */
 export function validateCommentaryLine(ball: BallLike, ctx: CommentaryContext, text: string): ValidationResult {
   const line = typeof text === 'string' ? text.trim() : '';
+  if (/[\p{Cf}\u3164\uff00-\uffef\p{Script=Cyrillic}\p{Script=Greek}]/u.test(line)) return fail('control_chars');
   const format = checkFormat(line, MAX_LINE_CHARS);
   if (!format.ok) return format;
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement as h } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildGameState } from '../../../shared/scoreboard';
 import type { Ball } from '../../../shared/types';
@@ -131,6 +131,14 @@ describe('MatchSituation', () => {
     expect(screen.getByText('Last wicket').nextElementSibling!.textContent).toBe('-');
   });
 
+  it('drops the crease table once nobody is left at the crease (the match has ended)', () => {
+    const ended = makeBall({ seq: 5, ball: 5, batter: RD, nonStriker: AM, score: snap(11, 0, 5), crease: { striker: null, nonStriker: null }, inningsEnd: true, matchEnd: true });
+    render(h(MatchSituation, { game: buildGameState([...firstOver(), ended]) }));
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText('Bowler', { exact: false })).toBeTruthy();
+    expect(screen.getByText('Partnership')).toBeTruthy();
+  });
+
   it('shows the last wicket with the batter score and the new batter at the crease', () => {
     const out = makeBall({
       seq: 5,
@@ -187,4 +195,15 @@ describe('Scoreboard and skeleton', () => {
       unmount();
     }
   });
+});
+
+it('lets a fan inspect an earlier over and return to the live over', () => {
+  const balls = [...firstOver(), makeBall({ seq: 5, over: 1, ball: 1 })];
+  render(h(MatchSituation, { game: buildGameState(balls) }));
+  const chart = screen.getByRole('slider', { name: 'Explore runs per over' });
+  expect(chart.getAttribute('aria-valuetext')).toContain('Over 2');
+  fireEvent.change(chart, { target: { value: '0' } });
+  expect(chart.getAttribute('aria-valuetext')).toContain('Over 1, 11 runs');
+  fireEvent.click(screen.getByRole('button', { name: 'Latest over' }));
+  expect(chart.getAttribute('aria-valuetext')).toContain('Over 2');
 });

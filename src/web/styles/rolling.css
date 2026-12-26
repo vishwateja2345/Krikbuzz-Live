@@ -1,0 +1,10 @@
+.rolling { display: inline-flex; font-variant-numeric: tabular-nums; }
+.rolling__ch { position: relative; display: inline-block; overflow: hidden; line-height: 1.15; vertical-align: top; }
+.rolling__ch::after { content: attr(data-c); display: inline-block; }
+.rolling__ch::before { content: attr(data-prev); position: absolute; inset: 0; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .rolling__ch--roll::after { animation: rolling-in .35s cubic-bezier(.2, .8, .2, 1); }
+  .rolling__ch--roll::before { animation: rolling-out .35s cubic-bezier(.2, .8, .2, 1) forwards; }
+  @keyframes rolling-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes rolling-out { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-100%); opacity: 0; } }
+}

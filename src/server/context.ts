@@ -5,6 +5,7 @@ import { createLogger, type Logger } from './logger';
 import { CommentaryService } from './ai/commentary';
 import { SummaryService } from './ai/summary';
 import { AskService } from './ai/ask';
+import { CatchUpService } from './ai/catchup';
 import { LlmRouter } from './ai/llm';
 import { ModerationService } from './ai/moderation';
 import type { Publish } from './ai/contracts';
@@ -41,6 +42,7 @@ export interface AppContext {
   commentary: CommentaryService;
   summary: SummaryService;
   ask: AskService;
+  catchup: CatchUpService;
   push: PushService;
   runner: SimRunner;
   startedAt: number;
@@ -75,6 +77,7 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
   const commentary = new CommentaryService({ cfg, db, llm, log, publish });
   const summary = new SummaryService({ cfg, db, llm, log, publish });
   const ask = new AskService({ cfg, db, llm, log });
+  const catchup = new CatchUpService({ cfg, db, llm, log });
   const push = new PushService({ cfg, db, log });
   await push.init();
   const runner = new SimRunner(cfg, matches, log);
@@ -88,7 +91,8 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
 
   if (cfg.adminEmail && cfg.adminPassword) {
     const password = cfg.adminPassword;
-    await users.ensureAdmin(cfg.adminEmail, 'Admin', () => hashPassword(password));
+    const admin = await users.ensureAdmin(cfg.adminEmail, 'Admin', () => hashPassword(password));
+    if (admin.role !== 'admin') log.warn('ADMIN_EMAIL belongs to a fan. Configure a new address for admin access.');
   }
 
   let janitor: NodeJS.Timeout | undefined;
@@ -112,6 +116,7 @@ export async function createContext(cfg: Config, log: Logger = createLogger(cfg.
     commentary,
     summary,
     ask,
+    catchup,
     push,
     runner,
     startedAt,

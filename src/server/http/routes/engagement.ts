@@ -2,23 +2,23 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../../context';
 import { badRequest, notFound, unprocessable } from '../../errors';
-import { limit, matchIdOf, noStore, optionalAuth, parse, requireAuth, requireMatch } from '../helpers';
+import { MATCH_ID, limit, matchIdOf, noStore, optionalAuth, parse, requireAuth, requireMatch } from '../helpers';
 
 const chatBody = z.object({ text: z.unknown() });
 const chatQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  before: z.coerce.number().int().min(1).optional(),
+  before: z.coerce.number().int().min(1).max(2147483647).optional(),
 });
 const askBody = z.object({ question: z.unknown() });
 const subscribeBody = z.object({
   subscription: z.object({
-    endpoint: z.string().max(700),
+    endpoint: z.string().max(700).regex(/^[^\0]*$/),
     keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
   }),
-  matchId: z.string().max(64).optional(),
+  matchId: z.string().max(64).regex(MATCH_ID).optional(),
   events: z.array(z.string().max(20)).max(5).optional(),
 });
-const endpointBody = z.object({ endpoint: z.string().max(700) });
+const endpointBody = z.object({ endpoint: z.string().max(700).regex(/^[^\0]*$/) });
 
 export function engagementRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { chat, ask, push, cfg } = ctx;

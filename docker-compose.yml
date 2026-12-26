@@ -39,13 +39,13 @@ x-app-env: &app-env
   NODE_ENV: production
   HOST: 0.0.0.0
   PORT: "8080"
-  TRUST_PROXY: "true"
+  TRUST_PROXY: "1"
   DATABASE_URL: postgres://krikbuzz:krikbuzz@postgres:5432/krikbuzz
   DATABASE_SSL: "false"
   REDIS_URL: redis://redis:6379
   # Demo defaults for local use only.
   ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.live}
-  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin12345}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   # Blank: generated once and stored in the shared database.
   JWT_SECRET: ${JWT_SECRET:-}
   # From the shell or .env; a blank key leaves that provider disabled (templates are used without any LLM).

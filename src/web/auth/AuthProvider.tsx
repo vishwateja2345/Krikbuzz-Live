@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AuthResponse, UserDTO } from '../../shared/types';
-import { api, ApiError, getToken, onTokenChange, setToken } from '../api/http';
+import { api, ApiError, getToken, onTokenChange, setToken } from '../client/http';
 import { isAbortError } from '../features/shared/errors';
 import { AuthDialog, type AuthMode, type AuthValues } from './AuthDialog';
 import { AuthContext, type AuthApi } from './context';
@@ -16,6 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(() => getToken() === null);
   const [dialog, setDialog] = useState<{ reason?: string } | null>(null);
   const pending = useRef<PendingDialog | null>(null);
+  const settled = useRef<{ resolve(signedIn: boolean): void; signedIn: boolean } | null>(null);
   const userRef = useRef<UserDTO | null>(null);
   useEffect(() => {
     userRef.current = user;
@@ -80,9 +81,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const settle = useCallback((signedIn: boolean) => {
     const current = pending.current;
     pending.current = null;
+    settled.current?.resolve(settled.current.signedIn);
+    settled.current = current ? { resolve: current.resolve, signedIn } : null;
     setDialog(null);
-    current?.resolve(signedIn);
   }, []);
+
+  // Callers get their answer once the dialog is gone from the page (and the page is no longer inert), so a focus
+  // call made right after `await openAuth()` lands.
+  useEffect(() => {
+    if (dialog) return;
+    const done = settled.current;
+    settled.current = null;
+    done?.resolve(done.signedIn);
+  }, [dialog]);
 
   const openAuth = useCallback((reason?: string) => {
     if (userRef.current) return Promise.resolve(true);

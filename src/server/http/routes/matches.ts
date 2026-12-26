@@ -5,14 +5,14 @@ import { buildGameState } from '../../../shared/scoreboard';
 import type { AppContext } from '../../context';
 import { badRequest, notFound } from '../../errors';
 import { FORCED_EVENTS, nextOpenOver } from '../../sim/engine';
-import { MATCH_ID, limit, matchIdOf, noStore, parse, requireAdmin, requireMatch } from '../helpers';
+import { MATCH_ID, limit, matchIdOf, noStore, optionalAuth, parse, requireAdmin, requireMatch } from '../helpers';
 
 const ballsQuery = z.object({
   since: z.coerce.number().int().min(0).max(2_000_000_000).default(0),
   limit: z.coerce.number().int().min(1).max(5000).default(2000),
 });
 
-const summariesQuery = z.object({ game: z.coerce.number().int().min(1).optional() });
+const summariesQuery = z.object({ game: z.coerce.number().int().min(1).max(2147483647).optional() });
 
 const simulateBody = z
   .object({
@@ -24,7 +24,7 @@ const simulateBody = z
   .default({ balls: 1 });
 
 export function matchRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { matches, hub, summary } = ctx;
+  const { matches, hub, summary, catchup, cfg } = ctx;
 
   app.get('/api/matches', async (_req, reply) => noStore(reply).send({ matches: await matches.list() }));
 
@@ -78,6 +78,14 @@ export function matchRoutes(app: FastifyInstance, ctx: AppContext): void {
     const q = parse(summariesQuery, req.query);
     await requireMatch(ctx, id);
     return noStore(reply).send({ summaries: await summary.list(id, q.game) });
+  });
+
+  // Public like the scorecard; rate limited like Ask because a cache miss can cost one LLM call.
+  app.get('/api/matches/:id/catchup', { preHandler: optionalAuth(ctx) }, async (req, reply) => {
+    const id = matchIdOf(req);
+    await requireMatch(ctx, id);
+    await limit(ctx, `catchup:${req.user?.id ?? req.ip}`, cfg.limits.askLimit, cfg.limits.askWindowMs, 'You are asking too quickly, try again in a moment');
+    return noStore(reply).send(await catchup.get(id));
   });
 
   // Admin only. Delivers the next ball(s) now; for an unknown id it creates a manual match (no automatic ticking).

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export type ScreenId = 'live' | 'scorecard' | 'predict' | 'chat' | 'ask';
 export type MainScreen = Extract<ScreenId, 'live' | 'scorecard'>;
@@ -34,8 +34,25 @@ export function selectScreen(state: ScreenState, id: ScreenId): ScreenState {
   return { ...state, active: id, side: id };
 }
 
-export function useScreens(): ScreenState & { select(id: ScreenId): void } {
-  const [state, setState] = useState<ScreenState>(INITIAL_SCREENS);
-  const select = useCallback((id: ScreenId) => setState((s) => selectScreen(s, id)), []);
+/** `?tab=ask` (the manifest shortcuts) opens that screen; anything unknown keeps the default. */
+export function screenFromSearch(search: string): ScreenId | null {
+  const raw = new URLSearchParams(search).get('tab')?.trim().toLowerCase();
+  return SCREENS.find((s) => s.id === raw)?.id ?? null;
+}
+
+export function useScreens(initial: ScreenId | null = null): ScreenState & { select(id: ScreenId): void } {
+  const [state, setState] = useState<ScreenState>(() => (initial ? selectScreen(INITIAL_SCREENS, initial) : INITIAL_SCREENS));
+  useEffect(() => {
+    const restore = () => setState(selectScreen(INITIAL_SCREENS, screenFromSearch(location.search) ?? 'live'));
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  const select = useCallback((id: ScreenId) => {
+    const url = new URL(window.location.href);
+    if (id === 'live') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', id);
+    if (url.href !== window.location.href) history.pushState(null, '', url);
+    setState(s => selectScreen(s, id));
+  }, []);
   return { ...state, select };
 }

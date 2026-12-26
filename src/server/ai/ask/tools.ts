@@ -271,6 +271,24 @@ function topScorer(ctx: GameCtx, p: PlanParams): Facts {
   };
 }
 
+const MIN_LEADER_OVERS = 2;
+const MIN_LEADER_BALLS = 10;
+
+function rateLeaders(ctx: GameCtx, p: PlanParams, metric: 'economy' | 'strike_rate'): Facts {
+  const economy = metric === 'economy';
+  const sel = select(ctx, { ...p, side: economy ? 'bowl' : 'bat' });
+  if (sel.pending) return sel.pending;
+  const best = p.mode !== 'least';
+  const all = economy
+    ? sel.cards.flatMap((c) => c.bowlers.filter((b) => b.legalBalls >= MIN_LEADER_OVERS * 6).map((b) => ({ name: b.name, teamName: tn(ctx, c.bowlingTeam), value: b.economy, runs: b.runs, volume: b.overs })))
+    : sel.cards.flatMap((c) => c.batters.filter((b) => b.balls >= MIN_LEADER_BALLS).map((b) => ({ name: b.name, teamName: tn(ctx, c.battingTeam), value: b.strikeRate, runs: b.runs, volume: String(b.balls) })));
+  const lowWins = economy === best;
+  const values = all.map((e) => e.value);
+  const value = values.length === 0 ? 0 : lowWins ? Math.min(...values) : Math.max(...values);
+  const tied = all.filter((e) => e.value === value);
+  return { kind: 'rate_leaders', metric, best, scope: sel.scope, minimum: economy ? MIN_LEADER_OVERS : MIN_LEADER_BALLS, value, leaders: tied.slice(0, 3), others: Math.max(tied.length - 3, 0) };
+}
+
 function topBowler(ctx: GameCtx, p: PlanParams): Facts {
   const sel = select(ctx, { ...p, side: 'bowl' });
   if (sel.pending) return sel.pending;
@@ -713,9 +731,9 @@ export function runTool(plan: Plan, ctx: GameCtx): Facts {
     case 'required_rate':
       return requiredRateFacts(ctx);
     case 'top_scorer':
-      return topScorer(ctx, p);
+      return p.rankBy ? rateLeaders(ctx, p, 'strike_rate') : topScorer(ctx, p);
     case 'top_bowler':
-      return topBowler(ctx, p);
+      return p.rankBy ? rateLeaders(ctx, p, 'economy') : topBowler(ctx, p);
     case 'batter_stats':
     case 'bowler_stats': {
       const names = p.players ?? [];

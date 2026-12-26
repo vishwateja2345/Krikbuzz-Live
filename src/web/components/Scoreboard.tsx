@@ -4,7 +4,11 @@ import type { BatterLine, GameState, InningsCard } from '../../shared/scoreboard
 import { cx } from '../lib/cx';
 import { bowlerFigures, formatRate, inningsLabel, pluralize, runsBalls, scoreText, targetLine, teamLabel } from '../lib/format';
 import { currentOver, findBatter, findBowler, lastWicket, nextIsFreeHit } from '../lib/situation';
+import { OverChart } from './OverChart';
 import { BallChip } from './BallChip';
+import { MomentLayer } from './MomentLayer';
+import { RollingScore } from './RollingScore';
+import { ShareScore } from './ShareScore';
 
 export interface ScoreProps {
   match: MatchSummary | null;
@@ -62,10 +66,12 @@ export function ScoreSummary({ match, game, lastBall, compact }: ScoreProps & { 
       <h2 id="scoreboard-title" className="sr-only">
         Scoreboard
       </h2>
+      <MomentLayer />
       <div className="score__meta">
         <span className="badge">{statusLabel(game)}</span>
         {freeHit && <span className="badge badge--warn score__freehit">FREE HIT</span>}
         {match && <span className="score__title muted">{match.title}</span>}
+        {!compact && <ShareScore match={match} game={game} />}
       </div>
       <ul className="list score__teams">
         {rows.map(({ team, card, batting }) => (
@@ -74,7 +80,11 @@ export function ScoreSummary({ match, game, lastBall, compact }: ScoreProps & { 
             className={cx('score__team', batting && 'score__team--batting')}
             style={{ '--team-color': team.color || undefined } as CSSProperties}
           >
-            <span className="score__accent" aria-hidden="true" />
+            <svg className="score__accent" aria-hidden="true" viewBox="0 0 36 40">
+              <path fill="currentColor" d="M2 4 18 0l16 4v15q0 12-16 21Q2 31 2 19Z" />
+              <path fill="none" stroke="#081311" strokeWidth="3" d="m5 12 13 7 13-7M6 20l12 7 12-7" />
+              <path fill="#fff" opacity=".25" d="M18 0v40Q2 31 2 19V4Z" />
+            </svg>
             <span className="score__id">
               <span className="score__code" aria-hidden="true">
                 {team.code}
@@ -84,7 +94,7 @@ export function ScoreSummary({ match, game, lastBall, compact }: ScoreProps & { 
             </span>
             {card ? (
               <span className="score__figures">
-                <span className="score__runs num">{scoreText(card.runs, card.wickets)}</span>
+                <RollingScore className="score__runs" value={scoreText(card.runs, card.wickets)} />
                 <span className="score__overs num">({card.overs})</span>
                 {batting && <span className="score__rate muted num">RR {formatRate(card.runRate)}</span>}
               </span>
@@ -150,39 +160,42 @@ export function MatchSituation({ game, embedded }: Pick<ScoreProps, 'game'> & { 
   const out = wicket ? card.batters.find((b) => b.name === wicket.player) : undefined;
   return (
     <section className={cx('situation', !embedded && 'card')} aria-label="Match situation">
-      <table className="table table--compact situation__crease">
-        <caption className="table__caption">At the crease</caption>
-        <colgroup>
-          <col />
-          <col className="situation__col-rb" />
-          <col className="situation__col-n" />
-          <col className="situation__col-n" />
-          <col className="situation__col-sr" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr-only">Batter</span>
-            </th>
-            <th scope="col" className="table__num">
-              R (B)
-            </th>
-            <th scope="col" className="table__num">
-              4s
-            </th>
-            <th scope="col" className="table__num">
-              6s
-            </th>
-            <th scope="col" className="table__num">
-              SR
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <BatterRow batter={striker} onStrike />
-          <BatterRow batter={nonStriker} />
-        </tbody>
-      </table>
+      {/* Nobody is at the crease once the match has ended: a table of dashes would only be noise. */}
+      {(striker || nonStriker) && (
+        <table className="table table--compact situation__crease">
+          <caption className="table__caption">At the crease</caption>
+          <colgroup>
+            <col />
+            <col className="situation__col-rb" />
+            <col className="situation__col-n" />
+            <col className="situation__col-n" />
+            <col className="situation__col-sr" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr-only">Batter</span>
+              </th>
+              <th scope="col" className="table__num">
+                R (B)
+              </th>
+              <th scope="col" className="table__num">
+                4s
+              </th>
+              <th scope="col" className="table__num">
+                6s
+              </th>
+              <th scope="col" className="table__num">
+                SR
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <BatterRow batter={striker} onStrike />
+            <BatterRow batter={nonStriker} />
+          </tbody>
+        </table>
+      )}
       <dl className="situation__facts">
         <div className="situation__fact situation__fact--bowler">
           <dt>
@@ -241,6 +254,7 @@ export function MatchSituation({ game, embedded }: Pick<ScoreProps, 'game'> & { 
           </dd>
         </div>
       </dl>
+      <OverChart key={`${game.game}-${card.innings}`} overs={card.overLines} />
     </section>
   );
 }

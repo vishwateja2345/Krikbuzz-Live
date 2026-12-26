@@ -28,7 +28,9 @@ export interface ApiRequest {
 }
 
 const MATCH_ID = '[A-Za-z0-9][A-Za-z0-9_-]{0,63}';
-const NETWORK_FIRST = new RegExp(`^/api/matches(?:/${MATCH_ID}(?:/(?:snapshot|scorecard|balls|summaries))?)?$`);
+// The snapshot is left out on purpose: the app keeps its own saved copy (IndexedDB) and labels it as stale, so a cached
+// snapshot answered by the worker would look fresh and hide the "showing the scorecard saved at ..." banner.
+const NETWORK_FIRST = new RegExp(`^/api/matches(?:/${MATCH_ID}(?:/(?:scorecard|balls|summaries))?)?$`);
 const CONFIG = /^\/api\/config$/;
 const LEADERBOARD = new RegExp(`^/api/matches/${MATCH_ID}/leaderboard$`);
 

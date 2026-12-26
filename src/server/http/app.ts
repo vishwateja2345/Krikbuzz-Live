@@ -21,7 +21,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const { cfg, log } = ctx;
   const app = Fastify({
     loggerInstance: log as unknown as FastifyBaseLogger,
-    trustProxy: cfg.trustProxy,
+    trustProxy: cfg.trustProxy ? ((_address, hop) => hop < Number(cfg.trustProxy)) : false,
     bodyLimit: 32 * 1024,
     logController: new LogController({ disableRequestLogging: true }),
     routerOptions: { maxParamLength: 100 },
@@ -87,7 +87,11 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   if (hasWeb) {
     await app.register(fastifyStatic, {
       root: cfg.publicDir,
+      dotfiles: 'deny',
+      allowedPath: (path) => !path.split('/').some(part => part.startsWith('.')),
       index: ['index.html'],
+      // Without this the library adds "public, max-age=0" after setHeaders ran and replaces the policy chosen below.
+      cacheControl: false,
       setHeaders(res, path) {
         if (NO_CACHE_FILES.has(basename(path))) res.setHeader('Cache-Control', 'no-cache');
         else if (path.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

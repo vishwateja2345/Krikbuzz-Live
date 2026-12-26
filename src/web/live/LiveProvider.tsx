@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { MatchSummary, ServerEvent } from '../../shared/types';
 import { predictionWindowAfter } from '../../shared/cricket';
 import { buildGameState } from '../../shared/scoreboard';
-import { ApiError, api, getToken, onTokenChange, wsUrl } from '../api/http';
+import { ApiError, api, getToken, onTokenChange, wsUrl } from '../client/http';
 import { Emitter } from '../emitter';
 import { noteServerTime } from '../lib/serverClock';
 import { loadSnapshot, saveSnapshot } from '../pwa/snapshotStore';
@@ -29,6 +29,9 @@ const PERSIST_DELAY_MS = 2000;
 /** Frames that arrive in the same burst (a replay) share one React update. */
 const PUBLISH_DELAY_MS = 16;
 const GAP_REFRESH_MIN_MS = 2000;
+/** First load failed and nothing is cached: try again after 2 s, 4 s, 8 s ... never less often than every 15 s. */
+const RETRY_BASE_MS = 2000;
+const RETRY_MAX_MS = 15_000;
 
 /** `?match=<id>` selects the match; anything else is the always-live demo. */
 export function matchIdFromLocation(search: string = location.search): string {
@@ -42,6 +45,12 @@ function describeError(err: unknown): string {
   return 'Something went wrong while loading the match.';
 }
 
+/** A refused connection, a timeout or a 5xx may pass by itself; a 404 or another 4xx never will. */
+function isTransient(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500;
+}
+
 export interface LiveProviderProps {
   children: ReactNode;
   /** Overrides `?match=`; mostly for tests. */
@@ -53,6 +62,8 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
   const online = useOnlineStatus();
   const [core, setCore] = useState<LiveCore>(emptyCore);
   const [error, setError] = useState<string | null>(null);
+  // The load failed for a reason retrying cannot fix (an unknown match): the connection badge then says "Offline".
+  const [fatal, setFatal] = useState(false);
   const [socketState, setSocketState] = useState<ConnectionState>('connecting');
   const [viewers, setViewers] = useState(0);
   const emitter = useMemo(() => new Emitter<ServerEvent>(), []);
@@ -66,6 +77,8 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
     let publishTimer: ReturnType<typeof setTimeout> | null = null;
     let lastGapRefresh = 0;
     let socketStarted = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryAttempt = 0;
     // Game number the loaded match details (teams, title) belong to; they change when the demo match rolls over.
     let metaGame = 0;
     const base = `/api/matches/${encodeURIComponent(matchId)}`;
@@ -77,6 +90,7 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       setViewers(0);
     }
     setError(null);
+    setFatal(false);
     setSocketState('connecting');
 
     const publish = (immediate: boolean) => {
@@ -112,22 +126,28 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       });
     };
 
-    const refresh = (): Promise<void> => {
+    /** `quiet`: an automatic retry keeps the error on screen instead of flashing the loading skeleton. */
+    const refresh = (quiet = false): Promise<void> => {
       if (inflight) return inflight;
-      if (!coreRef.current.match) setError(null);
+      if (!quiet && !coreRef.current.match) setError(null);
       const run = (async () => {
         try {
           const snap = await request<SnapshotResponse>(`${base}/snapshot`);
           if (disposed) return;
+          clearRetry();
           noteServerTime(snap.serverTime);
           commit(applySnapshot(coreRef.current, snap), true);
           syncMetaGame();
           setViewers(snap.viewers);
           setError(null);
+          setFatal(false);
           startSocket();
         } catch (err) {
           if (disposed) return;
-          if (!coreRef.current.match) setError(describeError(err));
+          if (coreRef.current.match) return;
+          setError(describeError(err));
+          setFatal(!isTransient(err));
+          if (isTransient(err)) scheduleRetry();
         } finally {
           inflight = null;
         }
@@ -135,6 +155,23 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       inflight = run;
       return run;
     };
+
+    function clearRetry() {
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      retryTimer = null;
+      retryAttempt = 0;
+    }
+
+    /** With nothing on screen the page keeps asking, so it recovers by itself when the server comes back. */
+    function scheduleRetry() {
+      if (disposed || retryTimer !== null) return;
+      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** retryAttempt);
+      retryAttempt += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void refresh(true);
+      }, delay);
+    }
 
     /** A skipped seq means the replay lost a ball: reload the snapshot (at most once every couple of seconds). */
     const refreshAfterGap = () => {
@@ -180,9 +217,14 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
     };
 
     const sock = new LiveSocket({
-      buildUrl: () => wsUrl(livePath({ matchId, since: coreRef.current.lastSeq, token: getToken() })),
+      buildUrl: () => wsUrl(livePath({ matchId, since: coreRef.current.lastSeq })),
+      getToken,
       onFrame: handleFrame,
-      onState: setSocketState,
+      onState: (state) => {
+        setSocketState(state);
+        // The socket only replays what came after the saved copy; a fresh snapshot also replaces the saved match details.
+        if (state === 'live' && coreRef.current.stale) void refresh();
+      },
       isTicking: () => isAutoTicking(coreRef.current.match),
     });
 
@@ -241,6 +283,7 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       offToken();
       window.removeEventListener('online', onBackOnline);
       clearInterval(matchTimer);
+      clearRetry();
       if (publishTimer !== null) clearTimeout(publishTimer);
       refreshRef.current = () => Promise.resolve();
     };
@@ -298,7 +341,8 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       matchId,
       loading: match === null && error === null,
       error: match ? null : error,
-      connection: online ? socketState : 'offline',
+      // Before the first snapshot the socket does not exist yet: say what the page is actually doing.
+      connection: !online ? 'offline' : match === null && error !== null ? (fatal ? 'offline' : 'reconnecting') : socketState,
       stale: core.stale,
       updatedAt: core.updatedAt,
       match,
@@ -311,7 +355,7 @@ export function LiveProvider({ children, matchId: matchIdProp }: LiveProviderPro
       subscribe,
       refresh,
     }),
-    [matchId, match, error, online, socketState, core.stale, core.updatedAt, core.lastSeq, balls, game, viewers, predictionOpen, ballIntervalMs, subscribe, refresh],
+    [matchId, match, error, fatal, online, socketState, core.stale, core.updatedAt, core.lastSeq, balls, game, viewers, predictionOpen, ballIntervalMs, subscribe, refresh],
   );
 
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;

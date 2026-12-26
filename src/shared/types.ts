@@ -176,6 +176,23 @@ export interface InningsSummaryDTO {
   ts: number;
 }
 
+/** The last closed overs of the current innings in three lines. Over numbers count from 1. `points` is empty when no over has closed yet. */
+export interface CatchUpDTO {
+  game: number;
+  innings: number;
+  fromOver: number;
+  toOver: number;
+  battingTeam: string;
+  /** Score at the end of `toOver`, such as "98/3 (12.0 ov)". */
+  score: string;
+  headline: string;
+  /** Exactly three points, or none when not ready. */
+  points: string[];
+  source: 'llm' | 'template';
+  /** Sequence number of the last ball of `toOver`. */
+  lastSeq: number;
+}
+
 export interface PredictionWindow {
   innings: number;
   over: number;

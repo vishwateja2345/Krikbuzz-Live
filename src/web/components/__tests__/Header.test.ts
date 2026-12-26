@@ -15,6 +15,9 @@ import { UserMenu } from '../UserMenu';
 
 // The real button needs the live context and the push APIs; it has its own tests.
 vi.mock('../../features/notify/NotifyButton', () => ({ default: () => null }));
+// The install prompt is a browser event kept at module level; the menu only needs its state.
+const install = vi.hoisted(() => ({ canInstall: false, installed: false, promptInstall: (() => Promise.resolve('accepted')) as () => Promise<string> }));
+vi.mock('../../pwa/useInstallPrompt', () => ({ useInstallPrompt: () => install }));
 const user: UserDTO = { id: 'u1', email: 'asha@example.com', name: 'Asha Rao', role: 'fan', createdAt: '2026-12-01T00:00:00Z' };
 
 function auth(over: Partial<AuthApi> = {}): AuthApi {
@@ -32,7 +35,11 @@ function auth(over: Partial<AuthApi> = {}): AuthApi {
 
 const withAuth = (value: AuthApi, child: ReactElement) => h(AuthContext.Provider, { value }, child);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  install.canInstall = false;
+  install.promptInstall = vi.fn(() => Promise.resolve('accepted'));
+});
 afterEach(cleanup);
 
 describe('ConnectionBadge', () => {
@@ -125,7 +132,18 @@ describe('SettingsMenu', () => {
     localStorage.setItem('kb.announceEveryBall', '1');
     render(h(SettingsMenu));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect((screen.getByRole('switch') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('switch', { name: /announce every ball/i }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('toggles "Match animations" (on by default) and remembers it', async () => {
+    const user = userEvent.setup();
+    render(h(SettingsMenu));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const toggle = screen.getByRole('switch', { name: /match animations/i }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await user.click(toggle);
+    expect(toggle.checked).toBe(false);
+    expect(localStorage.getItem('kb.matchAnimations')).toBe('0');
   });
 
   it('closes on Escape and gives focus back to the button', async () => {
@@ -144,6 +162,26 @@ describe('SettingsMenu', () => {
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByText('elsewhere'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('has no install button while the browser does not offer installation', async () => {
+    const { container } = render(h(SettingsMenu));
+    expect(container.querySelector('.popover__dot')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByRole('button', { name: 'Install app' })).toBeNull();
+  });
+
+  it('offers "Install app" when the browser allows it, then closes the menu and keeps focus on the settings button', async () => {
+    const user = userEvent.setup();
+    install.canInstall = true;
+    const { container } = render(h(SettingsMenu));
+    expect(container.querySelector('.popover__dot')).toBeTruthy();
+    const settings = screen.getByRole('button', { name: 'Settings' });
+    await user.click(settings);
+    await user.click(screen.getByRole('button', { name: 'Install app' }));
+    expect(install.promptInstall).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(settings);
   });
 });
 

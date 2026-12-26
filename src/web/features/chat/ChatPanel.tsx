@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChatMessageDTO } from '../../../shared/types';
-import { api } from '../../api/http';
+import { api } from '../../client/http';
 import { useAuth } from '../../auth/context';
 import { useLive } from '../../live/context';
 import { PanelEmpty, PanelError, PanelLoading } from '../shared/PanelStates';

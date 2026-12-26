@@ -43,6 +43,8 @@ export interface PlanParams {
   role?: 'bat' | 'bowl';
   focus?: 'result' | 'target' | 'need' | 'left';
   threshold?: number;
+  /** top_bowler / top_scorer ranked by a rate instead of wickets or runs. */
+  rankBy?: 'economy' | 'strike_rate';
   group?: 'yet_to_bat';
 }
 
@@ -223,6 +225,17 @@ export type Facts =
   | { kind: 'score'; label: 'score' | 'total'; phase: Phase; lines: InningsLine[]; chase: ChaseFacts | null; result: string | null; focusTeamName: string | null }
   | { kind: 'top_scorer'; scope: Scope; leaders: BatterEntry[]; tie: boolean; others: number; n: number; maxRuns: number; threshold: number | null; reached: BatterEntry[]; reachedOthers: number }
   | { kind: 'top_bowler'; scope: Scope; leaders: BowlerEntry[]; tie: boolean; others: number; n: number; maxWickets: number }
+  | {
+      kind: 'rate_leaders';
+      metric: 'economy' | 'strike_rate';
+      best: boolean;
+      scope: Scope;
+      /** Overs bowled or balls faced needed to be ranked, so one lucky ball does not top the list. */
+      minimum: number;
+      value: number;
+      leaders: Array<{ name: string; teamName: string; value: number; runs: number; volume: string }>;
+      others: number;
+    }
   | { kind: 'batter_stats'; players: BatterEntry[]; bowling: BowlerEntry[] }
   | { kind: 'bowler_stats'; players: BowlerEntry[]; batting: BatterEntry[] }
   | { kind: 'wickets'; side: 'bat' | 'bowl'; lines: Array<{ innings: number; team: string; teamName: string; wickets: number; inHand: number; finished: boolean }> }

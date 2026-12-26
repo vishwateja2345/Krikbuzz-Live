@@ -1,0 +1,118 @@
+/* Live moments: only transform, opacity and stroke-dashoffset animate. Everything is in a 366 x 100 viewBox, so it scales to any score card. */
+.moment { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.moment__art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.moment__ground { fill: none; stroke: var(--border-strong); stroke-width: 1.5; stroke-linecap: round; }
+.moment__ball { fill: var(--wicket); }
+.moment__seam { fill: none; stroke: var(--text); stroke-width: 1; stroke-linecap: round; opacity: .8; }
+.moment__rope { fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; opacity: .5; }
+.moment__rope--ripple { stroke: var(--four); stroke-width: 3; opacity: 0; }
+.moment__trail { fill: none; stroke: var(--six); stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.moment__trail--1 { stroke-width: 5; stroke-dasharray: 18 200; }
+.moment__trail--2 { stroke-width: 3.5; stroke-dasharray: 34 200; }
+.moment__trail--3 { stroke-width: 2; stroke-dasharray: 55 200; }
+.moment__stump { fill: var(--text); }
+.moment__bail { fill: var(--accent); }
+.moment__middle { transform-origin: 304px 92px; }
+.moment__bail { transform-box: fill-box; transform-origin: center; }
+.moment__word {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 2.75rem; font-weight: 900; font-style: italic; letter-spacing: .06em; line-height: 1;
+  paint-order: stroke fill; -webkit-text-stroke: 4px var(--bg);
+  opacity: 0;
+}
+.moment--four .moment__word { color: var(--four); }
+.moment--six .moment__word { color: var(--six); }
+.moment--wicket .moment__word { color: var(--wicket); }
+.score--compact .moment__word { font-size: 1.75rem; -webkit-text-stroke-width: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .moment__art { animation: moment-fade 1.7s linear both; }
+  .moment__word { animation: moment-word 1.7s cubic-bezier(.2, .8, .2, 1) both; }
+
+  .moment__roll { animation: moment-roll 1.7s cubic-bezier(.2, .6, .4, 1) both; }
+  .moment__rope:not(.moment__rope--ripple) { stroke-dasharray: 1; animation: moment-rope-flash 1.7s linear both; }
+  .moment__rope--ripple { animation: moment-ripple 1.7s ease-out both; }
+
+  .moment__arc { animation: moment-arc 1.7s linear both; }
+  .moment__trail--1 { animation: moment-trail-1 1.7s linear both; }
+  .moment__trail--2 { animation: moment-trail-2 1.7s linear both; }
+  .moment__trail--3 { animation: moment-trail-3 1.7s linear both; }
+
+  .moment__strike { animation: moment-strike 1.7s cubic-bezier(.4, 0, .8, .6) both; }
+  .moment__middle { animation: moment-tilt 1.7s cubic-bezier(.3, 0, .3, 1) both; }
+  .moment__bail--a { animation: moment-bail-a 1.7s cubic-bezier(.2, .6, .4, 1) both; }
+  .moment__bail--b { animation: moment-bail-b 1.7s cubic-bezier(.2, .6, .4, 1) both; }
+
+  @keyframes moment-fade { 0%, 78% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes moment-word {
+    0%, 6% { opacity: 0; transform: translateX(-32px); }
+    16% { opacity: 1; transform: translateX(0); }
+    52% { opacity: 1; transform: translateX(0); }
+    72%, 100% { opacity: 0; transform: translateX(10px); }
+  }
+
+  @keyframes moment-roll {
+    0% { transform: translate(14px, 85px); }
+    48%, 100% { transform: translate(338px, 85px); }
+  }
+  @keyframes moment-rope-flash {
+    0%, 46% { stroke-dashoffset: 1; opacity: .5; }
+    60%, 100% { stroke-dashoffset: 0; opacity: .5; }
+  }
+  @keyframes moment-ripple {
+    0%, 46% { opacity: 0; transform: translateX(0); }
+    48% { opacity: 1; transform: translateX(0); }
+    56% { opacity: 1; transform: translateX(-6px); }
+    64% { transform: translateX(4px); }
+    72% { transform: translateX(-2px); }
+    82%, 100% { opacity: 0; transform: translateX(0); }
+  }
+
+  @keyframes moment-arc {
+    0% { transform: translate(14px, 82px); opacity: 1; }
+    5% { transform: translate(49px, 65px); }
+    10% { transform: translate(84px, 50px); }
+    15% { transform: translate(119px, 37px); }
+    20% { transform: translate(154px, 27px); }
+    25% { transform: translate(189px, 18px); }
+    30% { transform: translate(224px, 13px); }
+    35% { transform: translate(259px, 9px); }
+    40% { transform: translate(294px, 8px); }
+    45% { transform: translate(329px, 9px); opacity: 1; }
+    50%, 100% { transform: translate(364px, 13px); opacity: 0; }
+  }
+  @keyframes moment-trail-1 {
+    0% { stroke-dashoffset: 18; opacity: 1; }
+    50% { stroke-dashoffset: -82; opacity: 1; }
+    62%, 100% { stroke-dashoffset: -82; opacity: 0; }
+  }
+  @keyframes moment-trail-2 {
+    0% { stroke-dashoffset: 34; opacity: .7; }
+    50% { stroke-dashoffset: -66; opacity: .7; }
+    66%, 100% { stroke-dashoffset: -66; opacity: 0; }
+  }
+  @keyframes moment-trail-3 {
+    0% { stroke-dashoffset: 55; opacity: .45; }
+    50% { stroke-dashoffset: -45; opacity: .45; }
+    70%, 100% { stroke-dashoffset: -45; opacity: 0; }
+  }
+
+  @keyframes moment-strike {
+    0% { transform: translate(14px, 72px); opacity: 1; }
+    36% { transform: translate(295px, 72px); opacity: 1; }
+    58%, 100% { transform: translate(346px, 86px); opacity: 1; }
+  }
+  @keyframes moment-tilt {
+    0%, 36% { transform: rotate(0); }
+    52% { transform: rotate(24deg); }
+    100% { transform: rotate(28deg); }
+  }
+  @keyframes moment-bail-a {
+    0%, 36% { transform: translate(0, 0) rotate(0); }
+    70%, 100% { transform: translate(-14px, -34px) rotate(-160deg); }
+  }
+  @keyframes moment-bail-b {
+    0%, 36% { transform: translate(0, 0) rotate(0); }
+    70%, 100% { transform: translate(16px, -28px) rotate(130deg); }
+  }
+}

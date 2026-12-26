@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatMessageDTO } from '../../../shared/types';
-import { api, ApiError } from '../../api/http';
+import { api, ApiError } from '../../client/http';
 import { useAuth } from '../../auth/context';
+import { toasts } from '../../state/toasts';
 import { describeError } from '../shared/errors';
 import { SendIcon } from '../shared/icons';
 import { LiveRegion } from '../shared/PanelStates';
@@ -29,7 +30,6 @@ export function ChatComposer({ matchId, onSent }: ChatComposerProps) {
   const [announcement, setAnnouncement] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const inflight = useRef(false);
-  const focusAfterSignIn = useRef(false);
   const wait = useCountdownSeconds(retryUntil);
 
   useEffect(() => {
@@ -39,13 +39,6 @@ export function ChatComposer({ matchId, onSent }: ChatComposerProps) {
       setAnnouncement('You can send messages again.');
     }
   }, [retryUntil, wait]);
-
-  useEffect(() => {
-    if (user && focusAfterSignIn.current) {
-      focusAfterSignIn.current = false;
-      inputRef.current?.focus();
-    }
-  }, [user]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -60,9 +53,9 @@ export function ChatComposer({ matchId, onSent }: ChatComposerProps) {
         <button
           type="button"
           className="btn btn--primary chat__signin"
+          // openAuth settles once the dialog is gone and the page is interactive again, so the focus lands.
           onClick={async () => {
-            focusAfterSignIn.current = true;
-            if (!(await openAuth('Sign in to chat'))) focusAfterSignIn.current = false;
+            if (await openAuth('Sign in to chat')) inputRef.current?.focus();
           }}
         >
           Sign in to chat
@@ -84,6 +77,8 @@ export function ChatComposer({ matchId, onSent }: ChatComposerProps) {
       setError({ kind: 'rate' });
       setAnnouncement(`Slow down. You can send again in ${seconds} seconds.`);
     } else if (err instanceof ApiError && err.status === 401) {
+      // The 401 has already signed the fan out, which swaps this form for "Sign in to chat": a toast says why.
+      toasts.push({ kind: 'info', text: 'Your session expired. Sign in again to keep chatting.', key: 'session-expired' });
       setError({ kind: 'failed', text: 'Your session expired. Sign in again to keep chatting.' });
     } else {
       setError({ kind: 'failed', text: describeError(err, 'Could not send your message. Please try again.') });

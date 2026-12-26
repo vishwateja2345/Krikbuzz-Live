@@ -6,9 +6,12 @@ import { notFound } from '../../errors';
 import { nextOpenOver } from '../../sim/engine';
 import { limit, matchIdOf, noStore, optionalAuth, parse, requireAuth, requireMatch } from '../helpers';
 
+// A number, or a string of digits: z.coerce.number() would also turn null, '', true and [] into 0 or 1.
+const wholeNumber = z.preprocess((v) => (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Number(v) : v), z.number());
+
 const createBody = z.object({
-  innings: z.coerce.number(),
-  over: z.coerce.number(),
+  innings: wholeNumber,
+  over: wholeNumber,
   bucket: z.string().max(20),
 });
 

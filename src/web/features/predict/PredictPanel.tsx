@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bucket, PredictionDTO, PredictionWindow } from '../../../shared/types';
 import { POINTS_ADJACENT, POINTS_EXACT } from '../../../shared/cricket';
-import { api, ApiError } from '../../api/http';
+import { api, ApiError } from '../../client/http';
 import { useAuth } from '../../auth/context';
 import { useLive } from '../../live/context';
 import { describeError } from '../shared/errors';
@@ -48,8 +48,18 @@ export default function PredictPanel() {
   const [announcement, setAnnouncement] = useState('');
   const sending = useRef(false);
 
+  // The overs on offer are the same for every fan, so signing in or out must not swap the picker for a skeleton
+  // (that would also drop the keyboard focus). Only `picks` below ever comes from the current fan's own response.
+  const [keptOpen, setKeptOpen] = useState<OpenResponse | null>(null);
+  useEffect(() => {
+    if (openRes.data) setKeptOpen(openRes.data);
+  }, [openRes.data]);
+  const offered = openRes.data ?? keptOpen;
+
   const currentGame = openRes.data?.game ?? (game.game || match?.game || 0);
-  const slots = useMemo(() => buildSlots(predictionOpen, openRes.data?.upcoming), [predictionOpen, openRes.data]);
+  // A manually driven match stays finished (no next game follows), so there is nothing left to predict.
+  const matchOver = match?.mode === 'manual' && game.status === 'completed';
+  const slots = useMemo(() => (matchOver ? [] : buildSlots(predictionOpen, offered?.upcoming)), [matchOver, predictionOpen, offered]);
   const target = slots.find((s) => slotKey(s) === chosen) ?? slots[0] ?? null;
   const picks = useMemo(
     () => [...(mineRes.data?.predictions ?? []), ...(openRes.data?.upcoming ?? []).flatMap((u) => (u.prediction ? [u.prediction] : []))],
@@ -150,12 +160,12 @@ export default function PredictPanel() {
     body = <PanelLoading rows={4} label="Loading predictions" />;
   } else if (live.error && !match) {
     body = <PanelError message={live.error} onRetry={() => void live.refresh().catch(() => undefined)} />;
-  } else if (openRes.loading) {
+  } else if (openRes.loading && !offered) {
     body = <PanelLoading rows={4} label="Loading predictions" />;
-  } else if (openRes.error && !openRes.data) {
+  } else if (openRes.error && !offered) {
     body = <PanelError message={openRes.error} onRetry={openRes.reload} />;
   } else if (!target) {
-    body = <PanelEmpty title="No over is open for predictions" hint="Predictions open again when the next game starts." />;
+    body = <PanelEmpty title="No over is open for predictions" hint={matchOver ? 'This match is over.' : 'Predictions open again when the next game starts.'} />;
   } else {
     const interval = Number.isFinite(ballIntervalMs) && ballIntervalMs > 0 ? ballIntervalMs : FALLBACK_INTERVAL_MS;
     const sameInnings = game.current?.innings === target.innings;
@@ -178,6 +188,7 @@ export default function PredictPanel() {
               <p className="predict__lock-text muted">Over locks when its first ball is bowled.</p>
             ) : (
               <LockCountdown
+                key={`${game.game}:${slotKey(target)}`}
                 balls={ballsUntilLock(target, game, match?.oversPerInnings)}
                 ballIntervalMs={interval}
                 resetKey={`${lastSeq}:${slotKey(target)}`}
@@ -200,7 +211,13 @@ export default function PredictPanel() {
         Predict the over
       </h2>
       {body}
-      <MyPredictions user={user} mine={mineRes} currentGame={currentGame} onSignIn={() => void openAuth('Sign in to see your predictions')} />
+      <MyPredictions
+        user={user}
+        mine={mineRes}
+        currentGame={currentGame}
+        canPredict={target !== null}
+        onSignIn={() => void openAuth('Sign in to see your predictions')}
+      />
       <details className="panel-details predict__how">
         <summary>How scoring works</summary>
         <ul className="predict__rules">

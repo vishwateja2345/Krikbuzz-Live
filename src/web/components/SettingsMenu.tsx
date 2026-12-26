@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type FocusEvent } from 'react';
-import { useAnnounceEveryBall } from '../state/settings';
-import { IconSliders } from './icons';
+import { useInstallPrompt } from '../pwa/useInstallPrompt';
+import { useAnnounceEveryBall, useMatchAnimations } from '../state/settings';
+import { IconDownload, IconSliders } from './icons';
 
 /** Settings button with a small non-modal popover: Esc closes it and returns focus, so does tabbing out or clicking away. */
 export function SettingsMenu() {
   const [open, setOpen] = useState(false);
   const [announceEveryBall, setAnnounceEveryBall] = useAnnounceEveryBall();
+  const [matchAnimations, setMatchAnimations] = useMatchAnimations();
+  const install = useInstallPrompt();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -35,6 +38,13 @@ export function SettingsMenu() {
     if (next && !e.currentTarget.contains(next)) setOpen(false);
   };
 
+  // The prompt takes over the screen, so the menu closes first and focus waits on its button.
+  const installApp = () => {
+    setOpen(false);
+    button.current?.focus();
+    void install.promptInstall();
+  };
+
   return (
     <div className="popover" ref={root} onBlur={onBlur}>
       <button
@@ -48,6 +58,7 @@ export function SettingsMenu() {
         onClick={() => setOpen((v) => !v)}
       >
         <IconSliders />
+        {install.canInstall && <span className="popover__dot" aria-hidden="true" />}
       </button>
       {open && (
         <div ref={panel} id={panelId} role="dialog" aria-label="Settings" className="popover__panel">
@@ -62,6 +73,25 @@ export function SettingsMenu() {
               <span className="switch__hint muted">Wickets, boundaries and the end of each over are always announced.</span>
             </span>
           </label>
+          <label className="switch">
+            <input type="checkbox" role="switch" checked={matchAnimations} onChange={(e) => setMatchAnimations(e.target.checked)} />
+            <span className="switch__track" aria-hidden="true">
+              <span className="switch__thumb" />
+            </span>
+            <span className="switch__text">
+              <span className="switch__label">Match animations</span>
+              <span className="switch__hint muted">Short animations on the scoreboard for fours, sixes and wickets. Off when your device asks for reduced motion.</span>
+            </span>
+          </label>
+          {install.canInstall && (
+            <div className="popover__install">
+              <button type="button" className="btn btn--secondary" onClick={installApp}>
+                <IconDownload size={18} />
+                Install app
+              </button>
+              <span className="switch__hint muted">Adds Krikbuzz Live to your home screen. Scores stay readable offline.</span>
+            </div>
+          )}
         </div>
       )}
     </div>

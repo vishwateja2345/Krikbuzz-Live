@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { AskResponse } from '../../../shared/types';
-import { api, ApiError } from '../../api/http';
+import { api, ApiError } from '../../client/http';
 import { useLive } from '../../live/context';
 import { describeError } from '../shared/errors';
 import { MicIcon } from '../shared/icons';
@@ -26,6 +26,7 @@ export default function AskPanel() {
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const nextId = useRef(1);
+  const inputRef = useRef<HTMLInputElement>(null);
   const wait = useCountdownSeconds(retryUntil);
   const readAloud = useReadAloud();
   const busy = entries.some((e) => e.state === 'pending');
@@ -57,6 +58,7 @@ export default function AskPanel() {
     const text = raw.trim();
     if (!text) {
       setInputError('Type or say a question first.');
+      inputRef.current?.focus();
       return;
     }
     if (blocked) return;
@@ -79,6 +81,7 @@ export default function AskPanel() {
       return;
     }
     cancelSpeech();
+    setInputError(null);
     voice.start();
   };
 
@@ -103,6 +106,7 @@ export default function AskPanel() {
         </label>
         <div className="ask__row">
           <input
+            ref={inputRef}
             id={inputId}
             className="input ask__input"
             type="text"

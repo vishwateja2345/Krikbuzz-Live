@@ -94,7 +94,7 @@ describe('InningsSummaryCard', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('appears when a summary event arrives and announces it politely', async () => {
+  it('appears when a summary event arrives and leaves the announcing to the global Announcer', async () => {
     mockFetch({ [SUMMARIES]: { body: { summaries: [] } } });
     const { live, container } = renderApp(<InningsSummaryCard />, { live: LIVE });
     await waitFor(() => expect(container.innerHTML).toBe(''));
@@ -102,9 +102,15 @@ describe('InningsSummaryCard', () => {
     act(() => live.emit({ type: 'innings_summary', matchId: 'demo', summary: summary() }));
 
     expect(await screen.findByText('Mumbai Monsoons post a competitive 168')).toBeTruthy();
-    const announcement = await screen.findByText('New 1st innings summary: Mumbai Monsoons post a competitive 168');
-    expect(announcement.getAttribute('aria-live')).toBe('polite');
-    expect(announcement.getAttribute('role')).toBe('status');
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(container.querySelector('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+    expect(screen.queryByText(/New 1st innings summary/)).toBeNull();
+  });
+
+  it('is a level-3 section, because it sits under the "Live feed" heading', async () => {
+    mockFetch({ [SUMMARIES]: { body: { summaries: [summary()] } } });
+    renderApp(<InningsSummaryCard />, { live: LIVE });
+    expect((await screen.findByRole('heading', { name: 'Innings summary' })).tagName).toBe('H3');
   });
 
   it('replaces the card with a newer innings summary', async () => {
@@ -138,13 +144,13 @@ describe('InningsSummaryCard', () => {
     expect(await screen.findByText('Second innings done')).toBeTruthy();
   });
 
-  it('does not announce a summary it already loaded from the server', async () => {
+  it('does not show a summary twice when its event repeats one the server already listed', async () => {
     mockFetch({ [SUMMARIES]: { body: { summaries: [summary()] } } });
     const { live } = renderApp(<InningsSummaryCard />, { live: LIVE });
     await screen.findByText('Mumbai Monsoons post a competitive 168');
 
     act(() => live.emit({ type: 'innings_summary', matchId: 'demo', summary: summary() }));
     await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(screen.queryByText(/New 1st innings summary/)).toBeNull();
+    expect(screen.getAllByText('Mumbai Monsoons post a competitive 168')).toHaveLength(1);
   });
 });

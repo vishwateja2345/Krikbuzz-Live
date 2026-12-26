@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError } from '../../api/http';
+import { ApiError } from '../../client/http';
 import { AuthDialog, describeAuthError, validateAuthForm, type AuthSubmit } from '../AuthDialog';
 
 afterEach(() => {

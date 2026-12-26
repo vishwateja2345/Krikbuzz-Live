@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useDeadline } from '../shared/useCountdown';
 
 interface LockCountdownProps {
@@ -9,8 +10,11 @@ interface LockCountdownProps {
 }
 
 export function LockCountdown({ balls, ballIntervalMs, resetKey }: LockCountdownProps) {
-  const { msLeft, totalMs } = useDeadline(balls * ballIntervalMs, resetKey);
+  const { msLeft } = useDeadline(balls * ballIntervalMs, resetKey);
   const seconds = Math.ceil(msLeft / 1000);
+  // Keep the full window stable across ball ticks for the selected over.
+  const [windowBalls] = useState(balls);
+  const totalMs = windowBalls * ballIntervalMs;
   const percent = totalMs > 0 ? Math.min(100, (msLeft / totalMs) * 100) : 0;
   return (
     <div className="predict__lock">

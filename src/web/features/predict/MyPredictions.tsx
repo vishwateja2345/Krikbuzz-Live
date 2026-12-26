@@ -18,10 +18,12 @@ interface MyPredictionsProps {
   user: UserDTO | null;
   mine: Resource<MineResponse>;
   currentGame: number;
+  /** An over is open above, so the empty state can point at it. */
+  canPredict?: boolean;
   onSignIn(): void;
 }
 
-export function MyPredictions({ user, mine, currentGame, onSignIn }: MyPredictionsProps) {
+export function MyPredictions({ user, mine, currentGame, canPredict = true, onSignIn }: MyPredictionsProps) {
   const [showAll, setShowAll] = useState(false);
   const predictions = mine.data?.predictions ?? [];
   const rank = mine.data?.rank ?? null;
@@ -63,7 +65,7 @@ export function MyPredictions({ user, mine, currentGame, onSignIn }: MyPredictio
           </div>
         </dl>
         {predictions.length === 0 ? (
-          <PanelEmpty title="No predictions yet" hint="Pick a range above and lock it in." />
+          <PanelEmpty title="No predictions yet" hint={canPredict ? 'Pick a range above and lock it in.' : 'Your picks will show up here.'} />
         ) : (
           <>
             <ul className="list predict__list">

@@ -34,9 +34,9 @@ describe('backoffDelay', () => {
 
 describe('livePath', () => {
   it('always carries matchId and since, and the token only when present', () => {
-    expect(livePath({ matchId: 'demo', since: 0, token: null })).toBe('/ws?matchId=demo&since=0');
-    expect(livePath({ matchId: 'demo', since: 42, token: 'a.b+c' })).toBe('/ws?matchId=demo&since=42&token=a.b%2Bc');
-    expect(livePath({ matchId: 'a b', since: 7.9, token: null })).toBe('/ws?matchId=a%20b&since=7');
+    expect(livePath({ matchId: 'demo', since: 0 })).toBe('/ws?matchId=demo&since=0');
+    expect(livePath({ matchId: 'demo', since: 42 })).toBe('/ws?matchId=demo&since=42');
+    expect(livePath({ matchId: 'a b', since: 7.9 })).toBe('/ws?matchId=a%20b&since=7');
   });
 });
 

@@ -69,6 +69,17 @@ describe('LeaderboardPanel', () => {
     expect(document.querySelector('[aria-current="true"]')).toBeNull();
   });
 
+  it('counts the pinned fan in the table caption and uses the singular for one fan', async () => {
+    mockFetch({ [ROUTE]: { body: { leaderboard: [], me: entry(1, 'u1', 'Asha', 0), updatedAt: 1 } } });
+    renderApp(<LeaderboardPanel />, { auth: { user: makeUser({ id: 'u1' }) } });
+    expect(await screen.findByRole('table', { name: 'Prediction leaderboard, 1 fan. Your row is highlighted.' })).toBeTruthy();
+    cleanup();
+
+    mockFetch({ [ROUTE]: { body: { leaderboard: TOP, me: entry(42, 'u1', 'Asha', 3), updatedAt: 1 } } });
+    renderApp(<LeaderboardPanel />, { auth: { user: makeUser({ id: 'u1' }) } });
+    expect(await screen.findByRole('table', { name: 'Prediction leaderboard, top 4 fans. Your row is highlighted.' })).toBeTruthy();
+  });
+
   it('replaces the rows when a leaderboard event arrives and keeps the pinned fan', async () => {
     mockFetch({ [ROUTE]: { body: { leaderboard: TOP, me: entry(42, 'u1', 'Asha', 3), updatedAt: 1 } } });
     const { live } = renderApp(<LeaderboardPanel />, { auth: { user: makeUser({ id: 'u1' }) } });

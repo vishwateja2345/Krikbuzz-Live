@@ -1,0 +1,26 @@
+.share {
+  display: contents;
+}
+
+.share__btn {
+  min-height: var(--tap);
+  padding-inline: var(--space-3);
+  font-size: 0.875rem;
+}
+
+.share__manual {
+  flex: 1 1 100%;
+  display: grid;
+  gap: var(--space-1);
+  font-size: 0.8125rem;
+}
+
+.share__field {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  resize: none;
+  font-size: 0.875rem;
+}

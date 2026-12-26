@@ -131,6 +131,22 @@ function topBowlerText(f: Extract<Facts, { kind: 'top_bowler' }>): string {
   return `${withOthers} are tied on ${plural(first.wickets, 'wicket')}${sc}.`;
 }
 
+function rateLeadersText(f: Extract<Facts, { kind: 'rate_leaders' }>): string {
+  const sc = scopeText(f.scope);
+  const economy = f.metric === 'economy';
+  const qualifier = economy ? `at least ${f.minimum} overs bowled` : `at least ${f.minimum} balls faced`;
+  const first = f.leaders[0];
+  if (!first) return `No ${economy ? 'bowler' : 'batter'} has ${qualifier} yet${sc}.`;
+  const label = economy ? (f.best ? 'best economy rate' : 'highest economy rate') : f.best ? 'best strike rate' : 'lowest strike rate';
+  if (f.leaders.length === 1) {
+    const detail = economy ? `${plural(first.runs, 'run')} in ${first.volume} overs` : `${plural(first.runs, 'run')} off ${first.volume} balls`;
+    return `${first.name}${f.scope.teamName ? '' : ` (${first.teamName})`} has the ${label}${sc}: ${rate(first.value)}, with ${detail} (${qualifier}).`;
+  }
+  const names = f.leaders.map((e) => e.name);
+  const who = f.others > 0 ? `${names.join(', ')} and ${plural(f.others, 'other')}` : list(names);
+  return `${who} share the ${label}${sc}: ${rate(f.value)} (${qualifier}).`;
+}
+
 function wicketsText(f: Extract<Facts, { kind: 'wickets' }>): string {
   const parts = f.lines.map((l) => {
     if (f.side === 'bowl') {
@@ -497,6 +513,8 @@ export function composeAnswer(f: Facts): string {
       return requiredRateText(f);
     case 'top_scorer':
       return topScorerText(f);
+    case 'rate_leaders':
+      return rateLeadersText(f);
     case 'top_bowler':
       return topBowlerText(f);
     case 'batter_stats': {

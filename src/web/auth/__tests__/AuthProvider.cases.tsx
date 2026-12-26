@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getToken, setToken } from '../../api/http';
+import { getToken, setToken } from '../../client/http';
 import { makeUser, mockFetch } from '../../features/shared/__tests__/testkit';
 import { AuthProvider } from '../AuthProvider';
 import { useAuth } from '../context';

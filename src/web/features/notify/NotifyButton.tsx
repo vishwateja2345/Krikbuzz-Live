@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '../../api/http';
+import { api, ApiError } from '../../client/http';
 import { useLive } from '../../live/context';
 import { describeError } from '../shared/errors';
 import { BellIcon, SendIcon } from '../shared/icons';
