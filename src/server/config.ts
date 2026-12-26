@@ -72,9 +72,11 @@ export interface Config {
 
 function loadDotEnv(file: string): void {
   if (!existsSync(file)) return;
-  for (const raw of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const line = raw.trim();
+  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  for (const raw of text.split(/\r?\n/)) {
+    let line = raw.trim();
     if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7).trim();
     const eq = line.indexOf('=');
     if (eq < 1) continue;
     const key = line.slice(0, eq).trim();
@@ -89,35 +91,65 @@ function str(env: NodeJS.ProcessEnv, key: string): string | undefined {
   return v !== undefined && v.trim() !== '' ? v.trim() : undefined;
 }
 
-function num(env: NodeJS.ProcessEnv, key: string, def: number): number {
+interface NumRange {
+  min?: number;
+  max?: number;
+  int?: boolean;
+}
+
+function num(env: NodeJS.ProcessEnv, key: string, def: number, range: NumRange = {}): number {
   const v = str(env, key);
   if (v === undefined) return def;
   const n = Number(v);
   if (!Number.isFinite(n)) throw new Error(`Environment variable ${key} must be a number, got "${v}"`);
+  const { min, max, int } = range;
+  if ((int && !Number.isInteger(n)) || (min !== undefined && n < min) || (max !== undefined && n > max)) {
+    const bound = min !== undefined && max !== undefined ? ` between ${min} and ${max}` : min !== undefined ? ` of at least ${min}` : max !== undefined ? ` of at most ${max}` : '';
+    throw new Error(`Environment variable ${key} must be ${int ? 'a whole number' : 'a number'}${bound}, got "${v}"`);
+  }
   return n;
 }
 
 function bool(env: NodeJS.ProcessEnv, key: string, def: boolean): boolean {
   const v = str(env, key);
   if (v === undefined) return def;
-  return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
+  const l = v.toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(l)) return true;
+  if (['0', 'false', 'no', 'off'].includes(l)) return false;
+  throw new Error(`Environment variable ${key} must be true or false (also 1/0, yes/no, on/off), got "${v}"`);
 }
 
 function json(env: NodeJS.ProcessEnv, key: string): Record<string, unknown> {
   const v = str(env, key);
   if (!v) return {};
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(v);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    parsed = JSON.parse(v);
   } catch {
     throw new Error(`Environment variable ${key} must be valid JSON`);
   }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`Environment variable ${key} must be a JSON object`);
+  return parsed as Record<string, unknown>;
 }
 
 function models(env: NodeJS.ProcessEnv, key: string, defaults: string[]): string[] {
   const v = str(env, key);
   return v ? v.split(',').map((s) => s.trim()).filter(Boolean) : defaults;
 }
+
+const JSON_MODES: ReadonlyArray<AiProviderConfig['jsonMode']> = ['json_schema', 'json_object', 'none'];
+
+function jsonMode(env: NodeJS.ProcessEnv, key: string, def: AiProviderConfig['jsonMode']): AiProviderConfig['jsonMode'] {
+  const v = str(env, key);
+  if (v === undefined) return def;
+  if (!(JSON_MODES as readonly string[]).includes(v)) throw new Error(`Environment variable ${key} must be one of ${JSON_MODES.join(', ')}, got "${v}"`);
+  return v as AiProviderConfig['jsonMode'];
+}
+
+const RPM: NumRange = { min: 0 };
+const CONCURRENCY: NumRange = { min: 1, int: true };
+const LIMIT: NumRange = { min: 0, int: true };
+const WINDOW_MS: NumRange = { min: 1 };
 
 /**
  * LLM providers are all spoken to through the OpenAI-compatible chat-completions API. A provider is enabled
@@ -132,8 +164,8 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
       baseUrl: str(env, 'GEMINI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/openai',
       apiKey: gemini,
       models: models(env, 'GEMINI_MODEL', ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
-      rpm: num(env, 'GEMINI_RPM', 12),
-      maxConcurrent: num(env, 'GEMINI_CONCURRENCY', 3),
+      rpm: num(env, 'GEMINI_RPM', 12, RPM),
+      maxConcurrent: num(env, 'GEMINI_CONCURRENCY', 3, CONCURRENCY),
       jsonMode: 'json_schema',
       extraBody: { reasoning_effort: 'low', ...json(env, 'GEMINI_EXTRA_BODY') },
       headers: {},
@@ -147,8 +179,8 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
       baseUrl: str(env, 'GROQ_BASE_URL') ?? 'https://api.groq.com/openai/v1',
       apiKey: groq,
       models: models(env, 'GROQ_MODEL', ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']),
-      rpm: num(env, 'GROQ_RPM', 9),
-      maxConcurrent: num(env, 'GROQ_CONCURRENCY', 3),
+      rpm: num(env, 'GROQ_RPM', 9, RPM),
+      maxConcurrent: num(env, 'GROQ_CONCURRENCY', 3, CONCURRENCY),
       jsonMode: 'json_object',
       extraBody: { reasoning_effort: 'low', ...json(env, 'GROQ_EXTRA_BODY') },
       headers: {},
@@ -163,8 +195,8 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
       baseUrl: `https://api.cloudflare.com/client/v4/accounts/${cfAccount}/ai/v1`,
       apiKey: cfToken,
       models: models(env, 'CLOUDFLARE_MODEL', ['@cf/meta/llama-3.1-8b-instruct-fp8-fast']),
-      rpm: num(env, 'CLOUDFLARE_RPM', 60),
-      maxConcurrent: num(env, 'CLOUDFLARE_CONCURRENCY', 4),
+      rpm: num(env, 'CLOUDFLARE_RPM', 60, RPM),
+      maxConcurrent: num(env, 'CLOUDFLARE_CONCURRENCY', 4, CONCURRENCY),
       jsonMode: 'json_object',
       extraBody: json(env, 'CLOUDFLARE_EXTRA_BODY'),
       headers: {},
@@ -178,8 +210,8 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
       baseUrl: str(env, 'OPENROUTER_BASE_URL') ?? 'https://openrouter.ai/api/v1',
       apiKey: openrouter,
       models: models(env, 'OPENROUTER_MODEL', ['google/gemma-4-26b-a4b-it:free']),
-      rpm: num(env, 'OPENROUTER_RPM', 15),
-      maxConcurrent: num(env, 'OPENROUTER_CONCURRENCY', 2),
+      rpm: num(env, 'OPENROUTER_RPM', 15, RPM),
+      maxConcurrent: num(env, 'OPENROUTER_CONCURRENCY', 2, CONCURRENCY),
       jsonMode: 'json_object',
       extraBody: { provider: { require_parameters: true }, ...json(env, 'OPENROUTER_EXTRA_BODY') },
       headers: { 'HTTP-Referer': str(env, 'PUBLIC_URL') ?? 'https://krikbuzz.live', 'X-Title': 'Krikbuzz Live' },
@@ -194,9 +226,9 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
       baseUrl: compatUrl,
       apiKey: compatKey ?? 'none',
       models: models(env, 'OPENAI_COMPAT_MODEL', [str(env, 'OPENAI_MODEL') ?? 'gpt-4o-mini']),
-      rpm: num(env, 'OPENAI_COMPAT_RPM', 30),
-      maxConcurrent: num(env, 'OPENAI_COMPAT_CONCURRENCY', 4),
-      jsonMode: (str(env, 'OPENAI_COMPAT_JSON_MODE') as AiProviderConfig['jsonMode'] | undefined) ?? 'json_object',
+      rpm: num(env, 'OPENAI_COMPAT_RPM', 30, RPM),
+      maxConcurrent: num(env, 'OPENAI_COMPAT_CONCURRENCY', 4, CONCURRENCY),
+      jsonMode: jsonMode(env, 'OPENAI_COMPAT_JSON_MODE', 'json_object'),
       extraBody: json(env, 'OPENAI_COMPAT_EXTRA_BODY'),
       headers: {},
       allowUserText: bool(env, 'OPENAI_COMPAT_ALLOW_USER_TEXT', true),
@@ -216,58 +248,63 @@ function loadProviders(env: NodeJS.ProcessEnv): AiProviderConfig[] {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotenv?: boolean } = {}): Config {
   if (opts.dotenv !== false) loadDotEnv(resolve(process.cwd(), '.env'));
-  const nodeEnv = (str(env, 'NODE_ENV') ?? 'development') as Config['env'];
+  const nodeEnvRaw = str(env, 'NODE_ENV') ?? 'development';
+  // An unknown value ("staging") must not silently get the development defaults (a known admin password).
+  if (!['development', 'production', 'test'].includes(nodeEnvRaw)) {
+    throw new Error(`Environment variable NODE_ENV must be development, production or test, got "${nodeEnvRaw}"`);
+  }
+  const nodeEnv = nodeEnvRaw as Config['env'];
   const databaseUrl = str(env, 'DATABASE_URL');
   const prod = nodeEnv === 'production';
   const corsRaw = str(env, 'CORS_ORIGINS') ?? '*';
   return {
     env: nodeEnv,
     instanceId: str(env, 'INSTANCE_ID') ?? `${process.pid}-${randomUUID().slice(0, 8)}`,
-    port: num(env, 'PORT', 8080),
+    port: num(env, 'PORT', 8080, { min: 0, max: 65535, int: true }),
     host: str(env, 'HOST') ?? '0.0.0.0',
     logLevel: str(env, 'LOG_LEVEL') ?? (nodeEnv === 'test' ? 'silent' : 'info'),
     trustProxy: bool(env, 'TRUST_PROXY', prod),
     publicDir: resolve(process.cwd(), str(env, 'PUBLIC_DIR') ?? 'dist/web'),
-    corsOrigins: corsRaw === '*' ? '*' : corsRaw.split(',').map((s) => s.trim()),
+    corsOrigins: corsRaw === '*' ? '*' : corsRaw.split(',').map((s) => s.trim()).filter(Boolean),
     databaseUrl,
     databaseSsl: bool(env, 'DATABASE_SSL', databaseUrl ? /sslmode=require|ssl=true/.test(databaseUrl) : false),
     pgliteDir: databaseUrl ? undefined : nodeEnv === 'test' ? undefined : resolve(process.cwd(), str(env, 'PGLITE_DIR') ?? '.data/pg'),
-    dbPoolMax: num(env, 'DB_POOL_MAX', 10),
+    dbPoolMax: num(env, 'DB_POOL_MAX', 10, { min: 1, int: true }),
     redisUrl: str(env, 'REDIS_URL'),
     jwtSecret: str(env, 'JWT_SECRET'),
-    jwtTtlSeconds: num(env, 'JWT_TTL_SECONDS', 7 * 24 * 3600),
+    jwtTtlSeconds: num(env, 'JWT_TTL_SECONDS', 7 * 24 * 3600, { min: 1, int: true }),
     adminEmail: str(env, 'ADMIN_EMAIL') ?? (prod ? undefined : 'admin@krikbuzz.live'),
     adminPassword: str(env, 'ADMIN_PASSWORD') ?? (prod ? undefined : 'admin12345'),
     sim: {
       enabled: bool(env, 'SIM_ENABLED', true),
       matchId: str(env, 'DEMO_MATCH_ID') ?? 'demo',
-      intervalMs: num(env, 'SIM_INTERVAL_MS', 2500),
-      oversPerInnings: num(env, 'SIM_OVERS', 20),
+      intervalMs: num(env, 'SIM_INTERVAL_MS', 2500, { min: 1 }),
+      oversPerInnings: num(env, 'SIM_OVERS', 20, { min: 1, max: 100, int: true }),
     },
     ws: {
-      pingIntervalMs: num(env, 'WS_PING_INTERVAL_MS', 20_000),
-      maxBufferedBytes: num(env, 'WS_MAX_BUFFERED_BYTES', 1_000_000),
-      ringSize: num(env, 'WS_RING_SIZE', 1200),
-      maxReplay: num(env, 'WS_MAX_REPLAY', 5000),
-      maxPerIp: num(env, 'WS_MAX_PER_IP', 1000),
+      pingIntervalMs: num(env, 'WS_PING_INTERVAL_MS', 20_000, { min: 1 }),
+      maxBufferedBytes: num(env, 'WS_MAX_BUFFERED_BYTES', 1_000_000, { min: 1 }),
+      ringSize: num(env, 'WS_RING_SIZE', 1200, { min: 1, int: true }),
+      maxReplay: num(env, 'WS_MAX_REPLAY', 5000, { min: 1, int: true }),
+      maxPerIp: num(env, 'WS_MAX_PER_IP', 1000, { min: 1, int: true }),
     },
     limits: {
-      chatLimit: num(env, 'CHAT_RATE_LIMIT', 5),
-      chatWindowMs: num(env, 'CHAT_RATE_WINDOW_MS', 10_000),
-      askLimit: num(env, 'ASK_RATE_LIMIT', 12),
-      askWindowMs: num(env, 'ASK_RATE_WINDOW_MS', 60_000),
-      authLimit: num(env, 'AUTH_RATE_LIMIT', 20),
-      authWindowMs: num(env, 'AUTH_RATE_WINDOW_MS', 60_000),
-      predictLimit: num(env, 'PREDICT_RATE_LIMIT', 30),
-      predictWindowMs: num(env, 'PREDICT_RATE_WINDOW_MS', 10_000),
+      chatLimit: num(env, 'CHAT_RATE_LIMIT', 5, LIMIT),
+      chatWindowMs: num(env, 'CHAT_RATE_WINDOW_MS', 10_000, WINDOW_MS),
+      askLimit: num(env, 'ASK_RATE_LIMIT', 12, LIMIT),
+      askWindowMs: num(env, 'ASK_RATE_WINDOW_MS', 60_000, WINDOW_MS),
+      authLimit: num(env, 'AUTH_RATE_LIMIT', 20, LIMIT),
+      authWindowMs: num(env, 'AUTH_RATE_WINDOW_MS', 60_000, WINDOW_MS),
+      predictLimit: num(env, 'PREDICT_RATE_LIMIT', 30, LIMIT),
+      predictWindowMs: num(env, 'PREDICT_RATE_WINDOW_MS', 10_000, WINDOW_MS),
     },
-    retainGames: Math.max(1, num(env, 'RETAIN_GAMES', 2)),
+    retainGames: Math.max(1, num(env, 'RETAIN_GAMES', 2, { int: true })),
     ai: {
       providers: loadProviders(env),
       commentary: bool(env, 'AI_COMMENTARY', true),
-      commentaryBatch: Math.max(1, num(env, 'AI_COMMENTARY_BATCH', 6)),
-      moderationTimeoutMs: num(env, 'AI_MODERATION_TIMEOUT_MS', 3000),
-      askTimeoutMs: num(env, 'AI_ASK_TIMEOUT_MS', 6000),
+      commentaryBatch: Math.max(1, num(env, 'AI_COMMENTARY_BATCH', 6, { int: true })),
+      moderationTimeoutMs: num(env, 'AI_MODERATION_TIMEOUT_MS', 3000, { min: 1 }),
+      askTimeoutMs: num(env, 'AI_ASK_TIMEOUT_MS', 6000, { min: 1 }),
       askPolish: bool(env, 'AI_ASK_POLISH', true),
     },
     vapid: {

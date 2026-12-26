@@ -48,6 +48,12 @@ function createPg(cfg: Pick<Config, 'databaseUrl' | 'databaseSsl' | 'dbPoolMax'>
     },
     async tx<T>(fn: (q: Queryable) => Promise<T>) {
       const client = await pool.connect();
+      let broken = false;
+      // A connection dropped mid-transaction emits 'error' on the checked-out client (uncaught = crash): destroy it instead.
+      const onError = () => {
+        broken = true;
+      };
+      client.on('error', onError);
       try {
         await client.query('BEGIN');
         const result = await fn({
@@ -62,10 +68,13 @@ function createPg(cfg: Pick<Config, 'databaseUrl' | 'databaseSsl' | 'dbPoolMax'>
         await client.query('COMMIT');
         return result;
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        await client.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
         throw err;
       } finally {
-        client.release();
+        client.removeListener('error', onError);
+        client.release(broken ? true : undefined);
       }
     },
     async close() {

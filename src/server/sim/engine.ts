@@ -41,9 +41,20 @@ export const FORCED_EVENTS: ForcedEvent[] = ['dot', 'single', 'two', 'three', 'f
 
 export type Delivery = Omit<Ball, 'type' | 'matchId' | 'seq' | 'ts' | 'commentary' | 'commentarySource'>;
 
+export interface StepMeta {
+  /** Striker's tally after the delivery. */
+  batterRuns: number;
+  batterBalls: number;
+  /** Tally of the batter who was dismissed, if any. */
+  outRuns?: number;
+  outBalls?: number;
+  milestone: 50 | 100 | null;
+}
+
 export interface StepResult {
   state: SimState;
   delivery: Delivery;
+  meta: StepMeta;
 }
 
 /** Tunables that were calibrated against ~160 runs / 6 wickets per T20 innings (see scripts/calibrate-sim.ts). */
@@ -410,7 +421,8 @@ export function nextDelivery(prev: SimState, force?: ForcedEvent): StepResult {
       extras = 1;
     }
     const ctx: BatContext = { bat: batP.bat, bowl: bowlP.bowl, phase, intent, settling, freeHit: wasFreeHit, noWicket: kind === 'noball' };
-    const outcome: Outcome = force ? outcomeFromForce(force) : rng.weighted(batWeights(ctx));
+    // A forced no-ball scores nothing off the bat (outcomeFromForce would turn it into a run out).
+    const outcome: Outcome = force ? (force === 'noball' ? 0 : outcomeFromForce(force)) : rng.weighted(batWeights(ctx));
     if (outcome === 'W') {
       dismissal = makeWicket(wasFreeHit || kind === 'noball');
       shot = WICKET_SHOT[dismissal.kind];
@@ -439,6 +451,9 @@ export function nextDelivery(prev: SimState, force?: ForcedEvent): StepResult {
   }
   st.runs += runsBat;
   s.stats[striker] = st;
+  const meta: StepMeta = { batterRuns: st.runs, batterBalls: st.balls, milestone: null };
+  if (st.runs - runsBat < 50 && st.runs >= 50 && st.runs < 100) meta.milestone = 50;
+  if (st.runs - runsBat < 100 && st.runs >= 100) meta.milestone = 100;
 
   // Runs the batters physically ran decide whether they cross; boundaries are always even.
   const runsRun = extraType === 'wide' ? extras - 1 : extraType === 'bye' || extraType === 'legbye' ? extras : runsBat;
@@ -447,6 +462,9 @@ export function nextDelivery(prev: SimState, force?: ForcedEvent): StepResult {
   if (runsRun % 2 === 1) [newStriker, newNon] = [newNon, newStriker];
   if (dismissal) {
     const out = dismissal.playerOut;
+    const outTally = s.stats[out] ?? { runs: 0, balls: 0 };
+    meta.outRuns = outTally.runs;
+    meta.outBalls = outTally.balls;
     const replacement = s.nextIn < s.order.length ? s.order[s.nextIn++]! : null;
     if (newStriker === out) newStriker = replacement;
     else if (newNon === out) newNon = replacement;
@@ -522,7 +540,7 @@ export function nextDelivery(prev: SimState, force?: ForcedEvent): StepResult {
     matchEnd,
     result,
   };
-  return { state: s, delivery: out };
+  return { state: s, delivery: out, meta };
 }
 
 /** Where the next delivery will be bowled, and which over a fan may still predict. */

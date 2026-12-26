@@ -42,7 +42,7 @@ export interface ScoredOver {
 }
 
 export class PredictionService {
-  private lbCache = new Map<string, { at: number; rows: LeaderboardEntry[] }>();
+  private lbCache = new Map<string, { at: number; rows: LeaderboardEntry[]; fetched: number }>();
 
   constructor(
     private readonly db: Db,
@@ -65,9 +65,9 @@ export class PredictionService {
       if (!m) throw notFound(`Match ${matchId} not found`, 'match_not_found');
       const s = m.sim_state;
       if (!s) throw conflict('This match has no active game yet', 'no_active_game');
-      if (input.innings < 1 || input.innings > 2) throw unprocessable('innings must be 1 or 2', 'invalid_innings');
-      if (input.over < 0 || input.over >= m.overs_per_innings) {
-        throw unprocessable(`over must be between 0 and ${m.overs_per_innings - 1} (0 is the first over)`, 'invalid_over');
+      if (!Number.isInteger(input.innings) || input.innings < 1 || input.innings > 2) throw unprocessable('innings must be 1 or 2', 'invalid_innings');
+      if (!Number.isInteger(input.over) || input.over < 0 || input.over >= m.overs_per_innings) {
+        throw unprocessable(`over must be a whole number between 0 and ${m.overs_per_innings - 1} (0 is the first over)`, 'invalid_over');
       }
       if (isOverStarted(s, input.innings, input.over)) {
         const open = nextOpenOver(s);
@@ -133,8 +133,9 @@ export class PredictionService {
           where match_id = $1 and game_no = $2 and innings = $3 and over_no = $4 and status = 'pending'
           returning ${COLS}, user_id
        ), lb as (
+         -- ordered by user_id so concurrent scorers lock leaderboard rows in the same order (no deadlock)
          insert into leaderboard (match_id, user_id, points, correct, near, scored)
-         select $1, user_id, points, (points = 10)::int, (points = 3)::int, 1 from scored
+         select $1, user_id, points, (points = 10)::int, (points = 3)::int, 1 from scored order by user_id
          on conflict (match_id, user_id) do update set
            points = leaderboard.points + excluded.points,
            correct = leaderboard.correct + excluded.correct,
@@ -210,19 +211,22 @@ export class PredictionService {
   }
 
   async leaderboard(matchId: string, limit = 50): Promise<LeaderboardEntry[]> {
+    const want = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 50;
     const cached = this.lbCache.get(matchId);
-    if (cached && Date.now() - cached.at < 750 && cached.rows.length >= Math.min(limit, 50)) return cached.rows.slice(0, limit);
+    // The cache may only answer when it holds enough rows, or the whole board (it came back shorter than it asked for).
+    if (cached && Date.now() - cached.at < 750 && (cached.rows.length >= want || cached.rows.length < cached.fetched)) return cached.rows.slice(0, want);
+    const fetched = Math.max(want, 50);
     const { rows } = await this.db.query<{ user_id: string; name: string; points: number; correct: number; near: number; scored: number; rank: number }>(
       `with ranked as (
          select l.user_id, u.name, l.points, l.correct, l.near, l.scored, l.updated_at,
                 rank() over (order by l.points desc, l.correct desc)::int as rank
            from leaderboard l join users u on u.id = l.user_id where l.match_id = $1
        ) select * from ranked order by rank, updated_at, name limit $2`,
-      [matchId, Math.max(limit, 50)],
+      [matchId, fetched],
     );
     const entries = rows.map((r) => ({ rank: r.rank, userId: r.user_id, name: r.name, points: r.points, correct: r.correct, near: r.near, scored: r.scored }));
-    this.lbCache.set(matchId, { at: Date.now(), rows: entries });
-    return entries.slice(0, limit);
+    this.lbCache.set(matchId, { at: Date.now(), rows: entries, fetched });
+    return entries.slice(0, want);
   }
 
   async rankOf(matchId: string, userId: string): Promise<LeaderboardEntry | null> {

@@ -36,7 +36,9 @@ export class MemoryLimiter implements Limiter {
     const arr = (this.hits.get(key) ?? []).filter((h) => h.t > now - windowMs);
     if (arr.length >= limit) {
       this.hits.set(key, arr);
-      return { ok: false, retryAfterMs: Math.max(1, arr[0]!.t + windowMs - now), token: '' };
+      // The hit whose expiry frees a slot (the oldest one, unless the limit was lowered while hits were recorded).
+      const blocker = arr[arr.length - Math.max(limit, 1)];
+      return { ok: false, retryAfterMs: blocker ? Math.max(1, blocker.t + windowMs - now) : windowMs, token: '' };
     }
     const id = randomUUID();
     arr.push({ t: now, id });
@@ -76,8 +78,11 @@ local id = ARGV[4]
 redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
 local count = redis.call('ZCARD', key)
 if count >= limit then
-  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-  return {0, tonumber(oldest[2]) + window - now}
+  if limit <= 0 then
+    return {0, window}
+  end
+  local blocker = redis.call('ZRANGE', key, count - limit, count - limit, 'WITHSCORES')
+  return {0, math.max(1, tonumber(blocker[2]) + window - now)}
 end
 redis.call('ZADD', key, now, id)
 redis.call('PEXPIRE', key, window)

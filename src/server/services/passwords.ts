@@ -5,9 +5,9 @@ const R = 8;
 const P = 1;
 const KEYLEN = 64;
 
-function scrypt(password: string, salt: Buffer, n = N, r = R, p = P): Promise<Buffer> {
+function scrypt(password: string, salt: Buffer, n = N, r = R, p = P, keylen = KEYLEN): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scryptCb(password.normalize('NFKC'), salt, KEYLEN, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (err, key) => {
+    scryptCb(password.normalize('NFKC'), salt, keylen, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (err, key) => {
       if (err) reject(err);
       else resolve(key);
     });
@@ -25,9 +25,16 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const [, n, r, p, salt, hash] = parts as [string, string, string, string, string, string];
-  const expected = Buffer.from(hash, 'base64');
-  const key = await scrypt(password, Buffer.from(salt, 'base64'), Number(n), Number(r), Number(p));
-  return key.length === expected.length && timingSafeEqual(key, expected);
+  try {
+    const expected = Buffer.from(hash, 'base64');
+    // A truncated or empty hash must never be derivable (scrypt happily derives a 0-byte key, which would match "").
+    if (expected.length < 16) return false;
+    const key = await scrypt(password, Buffer.from(salt, 'base64'), Number(n), Number(r), Number(p), expected.length);
+    return key.length === expected.length && timingSafeEqual(key, expected);
+  } catch {
+    // Parameters scrypt refuses (a corrupted or foreign hash) mean "wrong password", not a server error.
+    return false;
+  }
 }
 
 let dummy: Promise<string> | undefined;

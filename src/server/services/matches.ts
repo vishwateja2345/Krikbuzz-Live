@@ -161,16 +161,17 @@ export class MatchService {
     const interval = this.cfg.sim.intervalMs;
     const retain = this.cfg.retainGames;
     const out = await this.db.tx(async (q) => {
-      const { rows } = await q.query<MatchRow & { slot: number; now_ms: number }>(
+      const { rows } = await q.query<MatchRow & { now_ms: number }>(
         `select id, title, mode, status, format, overs_per_innings, game_no, last_seq, last_tick_slot, sim_state, summary, updated_at,
-                floor(extract(epoch from clock_timestamp()) * 1000 / $2)::float8 as slot,
                 (extract(epoch from clock_timestamp()) * 1000)::float8 as now_ms
            from matches where id = $1 for update`,
-        [matchId, interval],
+        [matchId],
       );
       const m = rows[0];
       if (!m) throw new NotFoundError(`Match ${matchId} not found`);
-      if (opts.claimSlot && !(m.slot > m.last_tick_slot)) return null;
+      // last_tick_slot holds the start time (ms) of the last claimed slot, not a slot index: changing SIM_INTERVAL_MS must not strand the clock.
+      const slotStart = Math.floor(m.now_ms / interval) * interval;
+      if (opts.claimSlot && !(slotStart > m.last_tick_slot)) return null;
 
       const before: SimState = m.sim_state ?? newGame(matchId, m.game_no + 1, m.overs_per_innings);
       const step = nextDelivery(before, opts.force);
@@ -190,7 +191,9 @@ export class MatchService {
       let after = step.state;
       const newGameStarted = d.game !== m.game_no;
       let title = m.title;
-      if (newGameStarted) title = fixtureTitle(before.home, before.away);
+      // A title set by the admin is kept; the generated "A vs B" title follows the fixture.
+      const generatedTitle = !m.summary || m.title === fixtureTitle(m.summary.home, m.summary.away);
+      if (newGameStarted && generatedTitle) title = fixtureTitle(before.home, before.away);
       if (d.matchEnd) {
         await q.query(`update games set status = 'completed', result = $3, last_seq = $4, ended_at = now() where match_id = $1 and game_no = $2`, [
           matchId,
@@ -222,17 +225,18 @@ export class MatchService {
         `update matches set last_seq = $2, sim_state = $3::jsonb, game_no = $4, summary = $5::jsonb, title = $6,
                 last_tick_slot = case when $7 then $8::float8 else last_tick_slot end, updated_at = now(), status = 'live'
           where id = $1`,
-        [matchId, seq, JSON.stringify(after), d.game, JSON.stringify(summary), title, !!opts.claimSlot, m.slot],
+        [matchId, seq, JSON.stringify(after), d.game, JSON.stringify(summary), title, !!opts.claimSlot, slotStart],
       );
       const delivered: DeliveredBall = { ball, meta: step.meta, before, after, gameEnded: d.matchEnd, newGame: newGameStarted };
       return delivered;
     });
     if (!out) return null;
 
-    // Everything below happens after COMMIT: the ball is durable before anyone hears about it.
-    await this.publish(matchId, out.ball);
+    // Everything below happens after COMMIT: the ball is durable before anyone hears about it. A bus failure is only
+    // logged: the ball exists, other instances repair from the database, and the listeners (scoring...) must still run.
+    await this.publishSafely(matchId, out.ball);
     if (out.gameEnded) {
-      await this.publish(matchId, { type: 'status', matchId, status: 'live', game: out.ball.game, result: out.ball.result, ts: out.ball.ts });
+      await this.publishSafely(matchId, { type: 'status', matchId, status: 'live', game: out.ball.game, result: out.ball.result, ts: out.ball.ts });
     }
     for (const l of this.listeners) {
       try {
@@ -243,6 +247,14 @@ export class MatchService {
       }
     }
     return out;
+  }
+
+  private async publishSafely(matchId: string, f: ServerEvent): Promise<void> {
+    try {
+      await this.publish(matchId, f);
+    } catch (err) {
+      this.log.error({ err: (err as Error).message, matchId, type: f.type }, 'bus publish failed after commit');
+    }
   }
 
   /** Admin: abandon the current game and start the next fixture straight away. */

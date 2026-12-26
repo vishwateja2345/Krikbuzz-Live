@@ -64,8 +64,17 @@ export interface ProviderStats {
 const INTERACTIVE_RESERVE = 0.4;
 
 export function stripReasoning(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  return text
+    .replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '')
+    // Some models open the reasoning block in the prompt template and only emit the closing tag.
+    .replace(/^[\s\S]*<\/(?:think|thinking|reasoning)>/i, '')
+    // A block that never closed was cut off by the token limit: nothing after it is an answer.
+    .replace(/<(?:think|thinking|reasoning)>[\s\S]*$/i, '')
+    .trim();
 }
+
+/** Upper bound on characters examined while hunting for JSON, so a hostile or runaway reply cannot burn CPU. */
+const MAX_SCAN_STEPS = 400_000;
 
 /** Pulls the first complete JSON value out of an LLM reply (handles code fences and chatter around it). */
 export function extractJson(text: string): unknown | undefined {
@@ -75,6 +84,7 @@ export function extractJson(text: string): unknown | undefined {
   } catch {
     // fall through to scanning
   }
+  let budget = MAX_SCAN_STEPS;
   for (let start = 0; start < cleaned.length; start++) {
     const open = cleaned[start];
     if (open !== '{' && open !== '[') continue;
@@ -83,6 +93,7 @@ export function extractJson(text: string): unknown | undefined {
     let inString = false;
     let escaped = false;
     for (let i = start; i < cleaned.length; i++) {
+      if (--budget < 0) return undefined;
       const ch = cleaned[i]!;
       if (inString) {
         if (escaped) escaped = false;
@@ -145,7 +156,8 @@ export class LlmRouter {
 
   private refill(s: ProviderState): void {
     const now = this.now();
-    s.tokens = Math.min(s.cfg.rpm, s.tokens + ((now - s.refilledAt) / 60_000) * s.cfg.rpm);
+    // A wall clock that jumps backwards must not eat tokens.
+    s.tokens = Math.min(s.cfg.rpm, s.tokens + (Math.max(0, now - s.refilledAt) / 60_000) * s.cfg.rpm);
     s.refilledAt = now;
   }
 
@@ -186,34 +198,46 @@ export class LlmRouter {
   }
 
   async complete(req: LlmRequest): Promise<LlmResult> {
+    return (await this.run(req)).res;
+  }
+
+  /** complete() + parse + validate. A reply that does not validate counts as a failure of that provider and the next one is tried. */
+  async completeJson<T>(req: LlmRequest, validate: (value: unknown) => T | undefined): Promise<{ value: T; meta: Omit<LlmResult, 'text'> }> {
+    const { res, value } = await this.run<T>({ ...req, json: req.json ?? true }, (text) => {
+      const parsed = extractJson(text);
+      return parsed === undefined ? undefined : validate(parsed);
+    });
+    return { value: value as T, meta: { provider: res.provider, model: res.model, latencyMs: res.latencyMs } };
+  }
+
+  private async run<T>(req: LlmRequest, accept?: (text: string) => T | undefined): Promise<{ res: LlmResult; value: T | undefined }> {
     const deadline = this.now() + (req.timeoutMs ?? 8000);
     let lastErr: unknown;
-    for (const s of this.states) {
-      if (this.now() >= deadline) break;
-      if (!this.usable(s, req.task, req.userText, true)) continue;
-      try {
-        return await this.call(s, req, Math.max(deadline - this.now(), 300));
-      } catch (err) {
-        lastErr = err;
+    outer: for (const [idx, s] of this.states.entries()) {
+      // A model switch or a JSON-mode downgrade makes an immediate retry on the same provider worthwhile.
+      for (let attempt = 0; attempt <= s.cfg.models.length; attempt++) {
+        if (this.now() >= deadline) break outer;
+        if (!this.usable(s, req.task, req.userText, true)) break;
+        // Keep part of the budget for the fallback providers: a hanging first provider must not starve them.
+        const remaining = deadline - this.now();
+        const hasFallback = this.states.slice(idx + 1).some((o) => this.usable(o, req.task, req.userText, false));
+        try {
+          return await this.call(s, req, Math.max(hasFallback ? remaining * 0.6 : remaining, 300), accept);
+        } catch (err) {
+          lastErr = err;
+          if (!(err as { retry?: boolean }).retry) break;
+        }
       }
     }
     throw lastErr instanceof LlmUnavailableError || !lastErr ? new LlmUnavailableError() : new LlmUnavailableError((lastErr as Error).message);
   }
 
-  /** complete() + parse + validate. A reply that does not validate counts as a failure of that provider. */
-  async completeJson<T>(req: LlmRequest, validate: (value: unknown) => T | undefined): Promise<{ value: T; meta: Omit<LlmResult, 'text'> }> {
-    const res = await this.complete({ ...req, json: req.json ?? true });
-    const parsed = extractJson(res.text);
-    const value = parsed === undefined ? undefined : validate(parsed);
-    if (value === undefined) {
-      const s = this.states.find((x) => x.cfg.id === res.provider);
-      if (s) s.lastError = 'unparseable or invalid JSON reply';
-      throw new LlmUnavailableError('The model returned an invalid reply');
-    }
-    return { value, meta: { provider: res.provider, model: res.model, latencyMs: res.latencyMs } };
-  }
-
-  private async call(s: ProviderState, req: LlmRequest, timeoutMs: number): Promise<LlmResult> {
+  private async call<T>(
+    s: ProviderState,
+    req: LlmRequest,
+    timeoutMs: number,
+    accept?: (text: string) => T | undefined,
+  ): Promise<{ res: LlmResult; value: T | undefined }> {
     const cfg = s.cfg;
     const model = cfg.models[s.modelIdx] ?? cfg.models[0]!;
     const body: Record<string, unknown> = {
@@ -250,19 +274,19 @@ export class LlmRouter {
       };
       const content = data.choices?.[0]?.message?.content;
       if (typeof content !== 'string' || content.trim() === '') throw new Error('empty completion');
+      const value = accept ? accept(content) : undefined;
+      if (accept && value === undefined) throw new Error('The model returned an invalid reply');
       const latencyMs = this.now() - started;
       s.ok++;
       s.failures = 0;
       s.totalLatencyMs += latencyMs;
-      return { text: content, provider: cfg.id, model, latencyMs };
+      return { res: { text: content, provider: cfg.id, model, latencyMs }, value };
     } catch (err) {
-      const e = err as Error & { transient?: boolean };
+      const e = (err instanceof Error ? err : new Error(String(err))) as Error & { handled?: boolean };
       s.errors++;
       s.lastError = e.message.slice(0, 200);
-      if (e.name === 'TimeoutError' || e.name === 'AbortError') {
-        s.failures++;
-        if (s.failures >= 3) this.open(s, 15_000 * s.failures);
-      } else if (!('handled' in e)) {
+      // httpError() already did the accounting for HTTP errors; everything else (network, timeout, bad body) counts here.
+      if (!e.handled) {
         s.failures++;
         if (s.failures >= 3) this.open(s, 15_000 * s.failures);
       }
@@ -279,7 +303,7 @@ export class LlmRouter {
 
   private httpError(s: ProviderState, res: Response, text: string, req: LlmRequest): Error {
     const snippet = text.replace(/\s+/g, ' ').slice(0, 200);
-    const err = new Error(`HTTP ${res.status} from ${s.cfg.id}: ${snippet}`) as Error & { handled?: boolean };
+    const err = new Error(`HTTP ${res.status} from ${s.cfg.id}: ${snippet}`) as Error & { handled?: boolean; retry?: boolean };
     err.handled = true;
     if (res.status === 429 || res.status === 402) {
       s.rateLimited++;
@@ -291,10 +315,12 @@ export class LlmRouter {
     } else if (res.status === 404 || (res.status === 400 && /model/i.test(snippet) && !/response_format|json/i.test(snippet))) {
       if (s.modelIdx + 1 < s.cfg.models.length) {
         s.modelIdx++;
+        err.retry = true;
         this.log.warn({ provider: s.cfg.id, next: s.cfg.models[s.modelIdx] }, 'model not available, trying the next candidate');
       } else this.open(s, 5 * 60_000);
     } else if (res.status === 400 && req.json && !s.jsonUnsupported && /response_format|json|schema/i.test(snippet)) {
       s.jsonUnsupported = true;
+      err.retry = true;
       this.log.warn({ provider: s.cfg.id }, 'provider rejected JSON mode, continuing without it');
     } else if (res.status >= 500) {
       s.failures++;

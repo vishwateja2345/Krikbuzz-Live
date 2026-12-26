@@ -28,11 +28,12 @@ const toDTO = (r: ChatRow): ChatMessageDTO => ({
   ts: new Date(r.created_at).getTime(),
 });
 
-/** Collapses whitespace and strips control characters (they can hide text or break layouts). */
+/** Collapses whitespace, spaces out control characters, removes invisible ones ("sh\u200bit" must reach moderation as "shit"); ZWJ/ZWNJ stay. */
 export function sanitizeChat(raw: string): string {
   return raw
     .normalize('NFC')
-    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, ' ')
+    .replace(/[\u00ad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -95,12 +96,19 @@ export class ChatService {
       });
     }
 
-    const { rows } = await this.db.query<ChatRow>(
-      'insert into chat_messages (match_id, user_id, user_name, text) values ($1, $2, $3, $4) returning id, match_id, user_id, user_name, text, created_at',
-      [matchId, user.id, user.name, text],
-    );
-    const message = toDTO(rows[0]!);
-    await this.matches.publish(matchId, { type: 'chat', matchId, message });
+    let message: ChatMessageDTO;
+    try {
+      const { rows } = await this.db.query<ChatRow>(
+        'insert into chat_messages (match_id, user_id, user_name, text) values ($1, $2, $3, $4) returning id, match_id, user_id, user_name, text, created_at',
+        [matchId, user.id, user.name, text],
+      );
+      message = toDTO(rows[0]!);
+    } catch (err) {
+      await this.limiter.release(key, slot.token);
+      throw err;
+    }
+    // The message is stored: a bus hiccup must not turn an accepted message into an error for the sender.
+    await this.matches.publish(matchId, { type: 'chat', matchId, message }).catch((err: Error) => this.log.warn({ err: err.message }, 'could not broadcast chat message'));
     return { message, moderation: { checkedBy: verdict.llmChecked ? 'rules+llm' : 'rules', llmChecked: verdict.llmChecked } };
   }
 
@@ -121,8 +129,9 @@ export class ChatService {
   /** Keeps the table small: only the newest messages per match matter. */
   async prune(matchId: string, keep = 500): Promise<void> {
     await this.db.query(
-      `delete from chat_messages where match_id = $1 and id < coalesce((select min(id) from (select id from chat_messages where match_id = $1 order by id desc limit $2) t), 0)`,
-      [matchId, keep],
+      `delete from chat_messages where match_id = $1
+          and id <= coalesce((select id from chat_messages where match_id = $1 order by id desc offset $2 limit 1), 0)`,
+      [matchId, Math.max(0, Math.floor(keep))],
     );
   }
 }

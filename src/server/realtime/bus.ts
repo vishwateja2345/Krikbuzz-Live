@@ -25,6 +25,8 @@ export class LocalBus implements Bus {
   readonly kind = 'local' as const;
   private readonly handlers: BusHandler[] = [];
 
+  constructor(private readonly log?: Logger) {}
+
   onMessage(handler: BusHandler): void {
     this.handlers.push(handler);
   }
@@ -36,12 +38,22 @@ export class LocalBus implements Bus {
   }
 
   async publish(matchId: string, env: BusEnvelope): Promise<void> {
-    queueMicrotask(() => {
-      for (const h of this.handlers) h(matchId, env);
-    });
+    queueMicrotask(() => dispatch(this.handlers, matchId, env, this.log));
   }
 
   async close(): Promise<void> {}
+}
+
+/** One failing subscriber must neither starve the others nor crash the process from inside a bus callback. */
+function dispatch(handlers: BusHandler[], matchId: string, env: BusEnvelope, log?: Logger): void {
+  for (const h of handlers) {
+    try {
+      h(matchId, env);
+    } catch (err) {
+      if (log) log.error({ err: (err as Error).message, matchId }, 'bus handler failed');
+      else console.error('[bus] handler failed', err);
+    }
+  }
 }
 
 const PREFIX = 'kb:ev:';
@@ -67,18 +79,21 @@ export class RedisBus implements Bus {
   }
 
   async start(): Promise<void> {
-    const opts = { maxRetriesPerRequest: 2, enableReadyCheck: true, lazyConnect: false } as const;
+    const opts = { maxRetriesPerRequest: 2, enableReadyCheck: true, lazyConnect: false, commandTimeout: 3000 } as const;
     this.pub = new Redis(this.url, opts);
-    this.sub = new Redis(this.url, opts);
+    this.sub = new Redis(this.url, { ...opts, commandTimeout: undefined });
     for (const [name, c] of [['pub', this.pub], ['sub', this.sub]] as const) {
       c.on('error', (err) => this.log.warn({ err: err.message, conn: name }, 'redis error'));
       c.on('ready', () => {
         if (name === 'sub') this.ok = true;
         this.log.info({ conn: name }, 'redis ready');
       });
-      c.on('end', () => {
-        if (name === 'sub') this.ok = false;
-      });
+      // 'close' fires on every lost connection (ioredis then reconnects); 'end' only when it gives up.
+      for (const ev of ['close', 'end'] as const) {
+        c.on(ev, () => {
+          if (name === 'sub') this.ok = false;
+        });
+      }
     }
     this.sub.on('pmessage', (_pattern, channel, message) => {
       let env: BusEnvelope;
@@ -87,8 +102,7 @@ export class RedisBus implements Bus {
       } catch {
         return;
       }
-      const matchId = channel.slice(PREFIX.length);
-      for (const h of this.handlers) h(matchId, env);
+      dispatch(this.handlers, channel.slice(PREFIX.length), env, this.log);
     });
     await this.sub.psubscribe(`${PREFIX}*`);
     this.ok = true;
@@ -100,12 +114,16 @@ export class RedisBus implements Bus {
 
   async publish(matchId: string, env: BusEnvelope): Promise<void> {
     if (!this.pub) throw new Error('RedisBus not started');
+    // Our own fans must hear it at once when we cannot hear ourselves (no subscription) or Redis is unreachable.
+    const local = !this.ok || this.pub.status !== 'ready';
+    if (local) dispatch(this.handlers, matchId, env, this.log);
+    if (this.pub.status !== 'ready') return;
     try {
       await this.pub.publish(`${PREFIX}${matchId}`, JSON.stringify(env));
     } catch (err) {
       // Never lose the event for our own fans. Other instances repair themselves from the DB.
-      this.log.warn({ err: (err as Error).message }, 'redis publish failed, delivering locally');
-      for (const h of this.handlers) h(matchId, env);
+      this.log.warn({ err: (err as Error).message }, 'redis publish failed');
+      if (!local) dispatch(this.handlers, matchId, env, this.log);
     }
   }
 
@@ -115,5 +133,5 @@ export class RedisBus implements Bus {
 }
 
 export function createBus(redisUrl: string | undefined, log: Logger): Bus {
-  return redisUrl ? new RedisBus(redisUrl, log) : new LocalBus();
+  return redisUrl ? new RedisBus(redisUrl, log) : new LocalBus(log);
 }

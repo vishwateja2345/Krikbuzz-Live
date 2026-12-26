@@ -83,11 +83,12 @@ export class ModerationService {
     if (!this.llm?.enabled) return allow;
     const words = rules.normalized.split(' ').filter(Boolean).length;
     if (words < 3 && !rules.suspicious) return allow;
-    if (!this.llm.canServe('moderation', true)) return allow;
 
+    // A cached verdict (a block above all) still applies while the LLM budget is exhausted or its circuit is open.
     const key = rules.normalized;
     const hit = this.cache.get(key);
     if (hit && hit.expires > Date.now()) return hit.verdict;
+    if (!this.llm.canServe('moderation', true)) return allow;
 
     try {
       const tag = randomBytes(4).toString('hex');
