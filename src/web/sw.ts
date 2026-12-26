@@ -5,6 +5,7 @@ import { ExpirationPlugin } from 'workbox-expiration';
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies';
+import { API_ORIGIN } from './client/origin';
 import { API_CACHE, NAVIGATION_DENYLIST, SHELL_URL, SWR_CACHE, cacheStrategyFor } from './pwa/swRoutes';
 import type { CacheStrategy } from './pwa/swRoutes';
 
@@ -32,7 +33,8 @@ const routedTo =
     cacheStrategyFor({
       url,
       method: request.method,
-      sameOrigin,
+      // The backend may live on another origin (VITE_API_ORIGIN); its scores are cached for offline use all the same.
+      sameOrigin: sameOrigin || url.origin === API_ORIGIN,
       hasAuthorization: request.headers.has('Authorization'),
     }) === wanted;
 

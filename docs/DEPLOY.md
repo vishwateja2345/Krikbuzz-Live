@@ -6,6 +6,7 @@ The app is one process type: it serves the SPA, `/api` and `/ws` on one port. Pi
 |---|---|---|---|
 | Hugging Face Spaces | the [`Dockerfile`](../Dockerfile) plus a front-matter README (see below) | Free, no card, 2 vCPU / 16 GB, WebSockets, no cold start while it gets traffic | The disk is ephemeral: users, predictions and chat reset when the Space restarts; a Space with no visitors for about two days is paused (the keepalive workflow prevents that) |
 | Render | [`render.yaml`](../render.yaml) | Free, Git-driven, managed Postgres | Free web service sleeps after 15 min idle (cold start about a minute); free Postgres expires after 30 days |
+| Vercel (website) + any backend above | [`vercel.json`](../vercel.json) | A fast static front end on a CDN | Vercel only serves the website: the live match, WebSocket and database run on the backend, whose address goes in `VITE_API_ORIGIN` |
 | Fly.io | [`fly.toml`](../fly.toml) | Always-on machine in Mumbai, WebSockets, easy second instance | Bring your own Postgres (or demo-only PGlite on an ephemeral disk) |
 | Docker or Compose | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml), [`deploy/Caddyfile`](../deploy/Caddyfile) | Local 2-instance cluster (Caddy, Postgres, Redis); any container host | The compose file ships demo admin credentials: do not expose it as is |
 | Bare VM | `npm run build`, systemd, a reverse proxy | Full control | You manage TLS, restarts and Postgres |
@@ -64,6 +65,15 @@ git checkout main
 4. Wait for the first deploy, open the service URL and run the verification below.
 5. Free-tier care: set the GitHub repository variable `LIVE_URL` (Settings, Secrets and variables, Actions, Variables) to the service URL so [`keepalive.yml`](../.github/workflows/keepalive.yml) pings `/api/health` every 5 minutes. GitHub may delay scheduled runs and disables them in a public repository after 60 days of inactivity. Recreate or upgrade the free Postgres before it expires (30 days, then a 14-day grace period).
 6. A second web instance needs Redis: uncomment the `REDIS_URL` entry and the `keyvalue` service in `render.yaml`.
+
+## Vercel (website) with the backend on Render
+
+Optional: the Render URL alone already serves the whole app. Vercel functions cannot run the simulator or hold the fans' WebSockets, so the browser calls the backend directly.
+
+1. Deploy the backend first (Render, above) and copy its URL.
+2. vercel.com, **Add New, Project**, import this repository. [`vercel.json`](../vercel.json) sets the build command, output folder, page fallback, cache and security headers: change nothing there.
+3. Add the environment variable `VITE_API_ORIGIN` with the backend URL, for example `https://krikbuzz-live.onrender.com`, and deploy. It is baked in at build time: redeploy after changing it. Without it the build stops with a message.
+4. `CORS_ORIGINS` on the backend is `*` by default (sign-in uses a bearer token, not cookies). To restrict it, set it to the Vercel address.
 
 ## Fly.io
 

@@ -1,4 +1,5 @@
 /** Thin fetch wrapper shared by every part of the web client. Owns the bearer token. */
+import { API_ORIGIN } from './origin';
 
 const TOKEN_KEY = 'kb.token';
 
@@ -68,7 +69,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (opts.auth !== false && token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetch(API_ORIGIN + path, {
       method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -96,8 +97,9 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
 /** A proxy error page is not JSON, so there is no server message to show. */
 const status5xx = (status: number): boolean => status >= 500;
 
-/** ws:// or wss:// URL on the current origin, e.g. wsUrl('/ws?matchId=demo'). */
+/** ws:// or wss:// URL on the backend's origin, e.g. wsUrl('/ws?matchId=demo'). */
 export function wsUrl(pathAndQuery: string): string {
+  if (API_ORIGIN) return API_ORIGIN.replace(/^http/, 'ws') + pathAndQuery;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}${pathAndQuery}`;
 }
